@@ -139,6 +139,31 @@ import Testing
         await h.close()
     }
 
+    /// 文字が欄の幅いっぱいに並び、欄からはみ出したり、次の行に重なったりしていないこと。
+    private func expectTidy(_ h: Harness, _ what: String) {
+        var bottom = CGFloat.infinity
+        for v in h.all(SegmentNSTextView.self).sorted(by: { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }) {
+            let c = v.textContainer!, r = v.convert(v.bounds, to: nil)
+            v.layoutManager!.ensureLayout(for: c)
+            #expect(abs(c.size.width - v.frame.width) < 1, "\(what): 折り返す幅 \(c.size.width) が欄の幅 \(v.frame.width) と違う")
+            #expect(v.layoutManager!.usedRect(for: c).height <= v.frame.height, "\(what): 文字が欄からはみ出している")
+            #expect(r.maxY <= bottom + 0.5, "\(what): 前の行と重なっている")
+            bottom = r.minY
+        }
+    }
+    @Test func layoutSurvivesSettingChanges() async throws {
+        let h = try Harness([Segment(text: "おはようございます。もう昼なので、おそようですね。"), Segment(text: String(repeating: "長い文章です。", count: 20)), Segment(text: "")], inspector: true)
+        await h.spin(0.3); expectTidy(h, "開いた直後")
+        h.document.select(h.document.script.segments[0].id, extend: false, toggle: false)
+        h.document.setValue(\.rate, 1.1); await h.spin(0.3); expectTidy(h, "速度を変えた")
+        for p in [\SpeechSettings.pitch, \.volume, \.preSilence, \.postSilence] { h.document.setValue(p, 1.2) }
+        await h.spin(0.3); expectTidy(h, "全部の設定を付けた")
+        h.document.setValue(\.rate, nil); h.document.undo(); await h.spin(0.3); expectTidy(h, "取り消した")
+        _ = await h.focus(h.texts[1], 2, 5); h.document.setValue(\.rate, 0.7); await h.spin(0.3); expectTidy(h, "一部分だけ変えた")
+        for width in [700.0, 1500, 900] { h.window.setContentSize(NSSize(width: width, height: 900)); await h.spin(0.3); expectTidy(h, "ウィンドウの幅を\(width)にした") }
+        await h.close()
+    }
+
     @Test func selectedCharactersGetTheirOwnSettings() async throws {
         let h = try Harness([Segment(text: "今日はとても良い"), Segment(text: "次の文章")])
         let v = await h.focus("今日はとても良い", 3, 3), id = h.document.script.segments[0].id

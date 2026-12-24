@@ -16,11 +16,19 @@ final class SegmentNSTextView: NSTextView {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
         invalidateIntrinsicContentSize()
     }
+    /// 高さを測るためだけの配置。画面側は実際とは違う幅でも高さを尋ねてくるので、
+    /// 表示用の配置で測ると、その幅で折り返されたまま残ってしまう。
+    private let measuring = (manager: NSLayoutManager(), container: NSTextContainer())
     func height(for width: CGFloat) -> CGFloat {
-        guard let container = textContainer, let manager = layoutManager else { return 24 }
-        if container.size.width != width { container.size = NSSize(width: width, height: .greatestFiniteMagnitude) }
-        manager.ensureLayout(for: container)
-        return ceil(max(manager.usedRect(for: container).height, 20)) + textContainerInset.height * 2
+        guard let storage = textStorage, let shown = textContainer else { return 24 }
+        if measuring.manager.textStorage !== storage {
+            measuring.container.lineFragmentPadding = shown.lineFragmentPadding
+            measuring.manager.addTextContainer(measuring.container)
+            storage.addLayoutManager(measuring.manager)
+        }
+        if measuring.container.size.width != width { measuring.container.size = NSSize(width: width, height: .greatestFiniteMagnitude) }
+        measuring.manager.ensureLayout(for: measuring.container)
+        return ceil(max(measuring.manager.usedRect(for: measuring.container).height, 20)) + textContainerInset.height * 2
     }
     /// カーソルが最初の行 / 最後の行にあるか。
     func caretIsOnEdge(up: Bool) -> Bool {
@@ -47,7 +55,7 @@ struct SegmentTextView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> SegmentNSTextView {
         let manager = NSLayoutManager(), container = NSTextContainer(size: NSSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
-        container.lineFragmentPadding = 2; container.widthTracksTextView = false
+        container.lineFragmentPadding = 2; container.widthTracksTextView = true  // 折り返す幅は、常に欄の実際の幅に合わせる
         context.coordinator.storage.addLayoutManager(manager); manager.addTextContainer(container)
         let v = SegmentNSTextView(frame: .zero, textContainer: container)
         v.delegate = context.coordinator
