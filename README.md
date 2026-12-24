@@ -2,8 +2,13 @@
 
 [English README →](README-EN.md)
 
-macOS の Siri が応答に使う音声で、任意のテキストを読み上げ・WAV 保存するプロジェクトです。
-現在は Phase 1(技術実証)が完了した段階で、コマンドラインの検証プログラムだけがあります。
+macOS の Siri が応答に使う音声で、任意のテキストを読み上げ・音声ファイル化するプロジェクトです。
+標準の声は、Siri の「声2」にあたる `sakura` です。
+
+| 部分 | 状態 |
+|---|---|
+| SiriVoice Engine(コマンドと HTTP API) | 利用可能 |
+| SiriVoice Studio(GUI アプリ) | 未着手(Phase 3) |
 
 ## 必要なもの
 
@@ -11,30 +16,65 @@ macOS の Siri が応答に使う音声で、任意のテキストを読み上�
 - Xcode(macOS 27 SDK)
 - システム設定で導入済みの Siri 音声
 
-## 使い方
+## ビルド
 
 ```bash
-./scripts/build.sh
+swift build -c release --package-path Engine
+```
+
+実行ファイルは `Engine/.build/release/sirivoice` にできます。
+
+## コマンドで使う
+
+以下では実行ファイルを `sirivoice` と書きます。
+
+```bash
+sirivoice synth "こんにちは。"
 ```
 
 ```bash
-./build/sirivoice-probe voices
+sirivoice synth -o hello.wav --rate 1.1 --pitch 1.05 "こんにちは。"
 ```
 
 ```bash
-./build/sirivoice-probe say -v sakura -o hello.wav -- "こんにちは。"
+sirivoice voices
 ```
 
-- `-o` を付けないとその場で再生します。両方行うときは `-o 出力.wav --play` です。
-- テキストを省略すると標準入力から読みます。
-- `--rate` で速度を変えられます(0.5〜2.0 で確認済み)。
+`-o` が無ければ再生、あれば WAV に保存します(両方なら `--play` も付けます)。全オプションは `sirivoice --help` で確認できます。
 
-日本語の声は `hiro`(Siri の設定での「声1」)、`sakura`(「声2」)、`o-ren`、`hattori` です。
+## ほかのプログラムから使う
 
-## 現在わかっていること
+```bash
+sirivoice serve
+```
 
-- Siri と同じ音声モデルで合成でき、48kHz・モノラルの WAV に保存できます。
-- エンジンが受け付ける調整は速度だけです。音程と音量は後処理が必要です。
+```bash
+curl -s http://127.0.0.1:47820/v1/synthesize -H 'Content-Type: application/json' -d '{"text":"こんにちは。"}' -o hello.wav
+```
+
+エンジンは常駐しません。300 秒間使われないか、`POST /v1/shutdown` を受け取ると終了します。
+API の詳細は [エンジン仕様](docs/engine.md) を見てください。
+
+## 読み間違いを直す(辞書)
+
+```bash
+echo '{"id":"names","rules":[{"from":"nasne","to":"ナスネ"}]}' | sirivoice dict set -
+```
+
+```bash
+sirivoice dict preview "nasneを買いました。"
+```
+
+保存先は `~/Library/Application Support/SiriVoiceEngine/dictionaries.json` で、手で編集しても次回の合成から反映されます。
+規則の種類と適用順は [エンジン仕様](docs/engine.md#辞書) にあります。
+
+## 注意
+
 - macOS の非公開 API を使うため、macOS の更新で動かなくなる可能性があります。
+- Siri 音声が使えないときは、標準音声で代用せずエラーになります。
 
-詳細は [Phase 1 技術調査レポート](docs/phase1-report.md)、経緯は [HISTORY.md](HISTORY.md) にあります。生成例は `samples/` です。
+## 文書
+
+- [エンジン仕様](docs/engine.md)
+- [Phase 1 技術調査レポート](docs/phase1-report.md)
+- [作業履歴](HISTORY.md)

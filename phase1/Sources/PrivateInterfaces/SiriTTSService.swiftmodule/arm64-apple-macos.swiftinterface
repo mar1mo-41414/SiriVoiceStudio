@@ -1,0 +1,46 @@
+// swift-interface-format-version: 1.0
+// swift-compiler-version: Apple Swift version 6.4
+// swift-module-flags: -target arm64-apple-macosx26.0 -enable-objc-interop -enable-library-evolution -module-name SiriTTSService
+// 非公開フレームワーク SiriTTSService のうち、検証に使う宣言だけを書いた最小インターフェース。
+// macOS 27 SDK の SiriTTSService.tbd のシンボルと照合済み。宣言の形は siri-tts-cli (MIT, (c) 2026 Max Romer) を参考にした。
+import CoreAudioTypes
+import Foundation
+import Swift
+
+public class SynthesisVoice : Foundation.NSObject {
+  public init(language: Swift.String, name: Swift.String?)
+  public var language: Swift.String { get set }
+  public var name: Swift.String? { get set }
+  public var version: Swift.Int { get set }
+  public var assetKey: Swift.String { get }
+}
+public class AudioData : Foundation.NSObject {
+  public var audioData: Foundation.Data { get set }
+  public var asbd: CoreAudioTypes.AudioStreamBasicDescription { get set }
+  public var packetDescriptions: Foundation.Data { get set }
+  public var packetCount: Swift.Int { get set }
+}
+public class SynthesisContext : Foundation.NSObject {
+  public var didGenerateAudio: ((SiriTTSService.AudioData) -> Swift.Void)? { get set }
+  public var rate: Swift.Float { get set }
+  public var pitch: Swift.Float { get set }
+  public var volume: Swift.Float { get set }
+}
+public class BaseRequest : Foundation.NSObject {}
+public class SynthesisRequest : SiriTTSService.BaseRequest {
+  public init(text: Swift.String, voice: SiriTTSService.SynthesisVoice)
+  public var synthesisContext: SiriTTSService.SynthesisContext { get set }
+}
+public class DaemonSession : Foundation.NSObject {
+  override public init()
+  public func invokeDaemon() -> Swift.Bool
+  public func downloadedVoices(
+    matching: SiriTTSService.SynthesisVoice?,
+    reply: @escaping ([SiriTTSService.SynthesisVoice]) -> Swift.Void
+  )
+  public func synthesize(
+    request: SiriTTSService.SynthesisRequest,
+    didFinish: @escaping (Swift.Error?) -> Swift.Void
+  )
+  public func cancel(request: SiriTTSService.BaseRequest)
+}

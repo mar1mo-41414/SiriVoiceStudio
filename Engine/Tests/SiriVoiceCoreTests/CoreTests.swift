@@ -1,0 +1,169 @@
+import Foundation
+import Testing
+@testable import SiriVoiceCore
+
+private func convert(_ text: String, _ rules: [DictionaryRule]) throws -> String {
+    try TextConverter([PronunciationDictionary(id: "t", rules: rules)]).convert(text).converted
+}
+
+@Suite struct DictionaryTests {
+    @Test func exactMatchesOnlyIndependentWords() throws {
+        let rules = [DictionaryRule(from: "API", to: "エーピーアイ"), DictionaryRule(from: "XG", to: "エックスジー")]
+        #expect(try convert("APIとXGの話。", rules) == "エーピーアイとエックスジーの話。")
+        #expect(try convert("RAPID APIs XG2", rules) == "RAPID APIs XG2")
+        #expect(try convert("今日中に今日は", [DictionaryRule(from: "今日", to: "きょう")]) == "今日中にきょうは")
+    }
+    @Test func partialMatchesInsideWords() throws {
+        #expect(try convert("RAPID APIs", [DictionaryRule(from: "API", to: "[x]", match: .partial)]) == "R[x]D [x]s")
+    }
+    @Test func regexUsesCaptureGroups() throws {
+        #expect(try convert("v1.2とv3.4", [DictionaryRule(from: #"v(\d+)\.(\d+)"#, to: "バージョン$1てん$2", match: .regex)]) == "バージョン1てん2とバージョン3てん4")
+        #expect(try convert("abc", [DictionaryRule(from: "x*", to: "!", match: .regex)]) == "abc")
+    }
+    @Test func literalReplacementIsNotTreatedAsTemplate() throws {
+        #expect(try convert("円", [DictionaryRule(from: "円", to: "$1\\")]) == "$1\\")
+    }
+    @Test func caseSensitivity() throws {
+        #expect(try convert("NASNE nasne", [DictionaryRule(from: "nasne", to: "ナスネ")]) == "ナスネ ナスネ")
+        #expect(try convert("NASNE nasne", [DictionaryRule(from: "nasne", to: "ナスネ", caseSensitive: true)]) == "NASNE ナスネ")
+    }
+    @Test func priorityThenLengthThenOrder() throws {
+        let short = DictionaryRule(from: "API", to: "短"), long = DictionaryRule(from: "API Gateway", to: "長")
+        #expect(try convert("API Gateway", [short, long]) == "長")
+        #expect(try convert("API Gateway", [DictionaryRule(from: "API", to: "短", priority: 1), long]) == "短 Gateway")
+        #expect(try convert("API", [short, DictionaryRule(from: "API", to: "後")]) == "短")
+    }
+    @Test func replacementsAreNotReplacedAgain() throws {
+        #expect(try convert("AB B", [DictionaryRule(from: "AB", to: "B"), DictionaryRule(from: "B", to: "C")]) == "B C")
+    }
+    @Test func disabledRulesAndDictionaries() throws {
+        #expect(try convert("API", [DictionaryRule(from: "API", to: "x", enabled: false)]) == "API")
+        let store = temporaryStore()
+        try store.upsert(PronunciationDictionary(id: "off", enabled: false, rules: [DictionaryRule(from: "API", to: "x")]))
+        #expect(try store.converter(ids: nil).convert("API").converted == "API")
+        #expect(try store.converter(ids: ["off"]).convert("API").converted == "x")
+        #expect(try store.converter(ids: []).convert("API").converted == "API")
+        #expect(throws: EngineError.self) { try store.converter(ids: ["none"]) }
+    }
+    @Test func reportsOriginalPositions() throws {
+        let r = try TextConverter([PronunciationDictionary(id: "d", rules: [DictionaryRule(from: "XG", to: "エックスジー")])]).convert("😀XGとXG")
+        #expect(r.original == "😀XGとXG")
+        #expect(r.replacements.map(\.location) == [2, 5])
+        #expect(r.replacements.allSatisfy { $0.original == "XG" && $0.dictionary == "d" })
+    }
+    @Test func slowRegexIsStopped() throws {
+        #expect(throws: EngineError.self) { try convert(String(repeating: "a", count: 40) + "!", [DictionaryRule(from: "(a+)+$", to: "", match: .regex)]) }
+    }
+    @Test func storeRoundTripAndValidation() throws {
+        let store = temporaryStore()
+        #expect(try store.load().dictionaries.isEmpty)
+        try store.upsert(PronunciationDictionary(id: "a", rules: [DictionaryRule(from: "x", to: "y")]))
+        try store.upsert(PronunciationDictionary(id: "b", rules: []))
+        try store.upsert(PronunciationDictionary(id: "a", name: "更新", rules: []))
+        #expect(try store.load().dictionaries.map(\.name) == ["更新", "b"])
+        try store.remove(id: "a")
+        #expect(throws: EngineError.self) { try store.remove(id: "a") }
+        #expect(throws: EngineError.self) { try store.upsert(PronunciationDictionary(id: "../x", rules: [])) }
+        #expect(throws: EngineError.self) { try store.upsert(PronunciationDictionary(id: "r", rules: [DictionaryRule(from: "(", to: "", match: .regex)])) }
+        // 手で壊したファイルを、登録操作で上書きして消さない。
+        try Data("{壊れた".utf8).write(to: store.url)
+        #expect(throws: EngineError.self) { try store.upsert(PronunciationDictionary(id: "c", rules: [])) }
+        #expect(try Data(contentsOf: store.url) == Data("{壊れた".utf8))
+    }
+    @Test func concurrentUpdatesAreNotLost() async throws {
+        let store = temporaryStore()
+        try await withThrowingTaskGroup(of: Void.self) { g in
+            for i in 0..<20 { g.addTask { try DictionaryStore(directory: store.url.deletingLastPathComponent()).upsert(PronunciationDictionary(id: "d\(i)", rules: [])) } }
+            try await g.waitForAll()
+        }
+        #expect(try store.load().dictionaries.count == 20)
+    }
+    private func temporaryStore() -> DictionaryStore {
+        DictionaryStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("sirivoice-test-\(UUID().uuidString)"))
+    }
+}
+
+@Suite struct SplitterTests {
+    @Test func groupsSentencesWithinLimit() {
+        let chunks = TextSplitter.split("一つ目。二つ目！三つ目？", limit: 8)
+        #expect(chunks.map(\.text) == ["一つ目。二つ目！", "三つ目？"])
+        #expect(chunks.allSatisfy { $0.boundary == .sentence })
+    }
+    @Test func keepsClosingBracketsAndDecimals() {
+        #expect(TextSplitter.split("「はい。」と言った。円周率は3.14です。", limit: 5).map(\.text).contains { $0.hasPrefix("」") } == false)
+        #expect(TextSplitter.split("値は3.14です。", limit: 9).count == 1)
+    }
+    @Test func splitsLongSentenceWithoutLosingText() {
+        let text = String(repeating: "あいうえお、", count: 100)
+        let chunks = TextSplitter.split(text)
+        #expect(chunks.map(\.text).joined() == text)
+        #expect(chunks.allSatisfy { $0.text.count <= TextSplitter.maximumLength })
+        let solid = String(repeating: "あ", count: 450)
+        #expect(TextSplitter.split(solid).map(\.text.count) == [200, 200, 50])
+    }
+    @Test func unfinishedTextHasNoPause() {
+        #expect(TextSplitter.split("今日は").last?.boundary == TextChunk.Boundary.none)
+        #expect(TextSplitter.split("今日は。").last?.boundary == .sentence)
+        #expect(TextSplitter.split(" \n ").isEmpty)
+    }
+}
+
+@Suite struct RequestTests {
+    private func decode(_ s: String) throws -> SpeechRequest { try decodeJSON(SpeechRequest.self, from: Data(s.utf8)) }
+    @Test func rejectsMistakes() throws {
+        #expect(throws: EngineError.self) { try decode(#"{"text":"a","settings":{"speed":2}}"#) }
+        #expect(throws: EngineError.self) { try decode(#"{"text":1}"#) }
+        #expect(throws: EngineError.self) { try decode("{") }
+        #expect(throws: EngineError.self) { try decode("{}").resolvedSegments() }
+        #expect(throws: EngineError.self) { try decode(#"{"text":"a","segments":[]}"#).resolvedSegments() }
+        #expect(throws: EngineError.self) { try decode(#"{"text":"  "}"#).resolvedSegments() }
+        #expect(throws: EngineError.self) { try decode(#"{"text":"a","settings":{"rate":9}}"#).resolvedSegments() }
+        #expect(try decode(#"{"segments":[{"text":"a","settings":{"rate":2}}]}"#).resolvedSegments().first?.settings.rate == 2)
+    }
+}
+
+@Suite struct AudioTests {
+    @Test func gainClips() {
+        var s: [Int16] = [100, -100, 20000]
+        #expect(AudioProcessing.applyGain(2, to: &s) == 1)
+        #expect(s == [200, -200, 32767])
+    }
+    @Test(arguments: [0.5, 0.8, 1.25, 2.0]) func pitchShiftKeepsLengthAndTiming(ratio: Double) throws {
+        // 0.5 秒の無音のあとに 300Hz の音。高さだけが変わり、鳴り始めの位置は変わらないこと。
+        let sr = Engine.sampleRate
+        let input = (0..<(sr * 2)).map { i in i < sr / 2 ? Int16(0) : Int16(8000 * sin(2 * .pi * 300 * Double(i) / Double(sr))) }
+        let out = try AudioProcessing.shiftPitch(input, ratio: ratio)
+        #expect(out.count == input.count)
+        let tail = out[(sr)..<(sr * 3 / 2)]
+        let crossings = zip(tail, tail.dropFirst()).filter { $0 < 0 && $1 >= 0 }.count
+        #expect(abs(Double(crossings) / 0.5 - 300 * ratio) < 300 * ratio * 0.03)
+        func rms(_ s: ArraySlice<Int16>) -> Double { (s.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(s.count)).squareRoot() }
+        #expect(abs(rms(out[...]) / rms(input[...]) - 1) < 0.02, "音程を変えても音量は変わらない")
+        let onset = out.firstIndex { abs(Int($0)) > 2000 } ?? 0
+        #expect(abs(onset - sr / 2) < sr / 20)
+    }
+    @Test func wavIsValidAndAtomic() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("sirivoice-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do { let abandoned = try WAVFileSink(url: url); try abandoned.write([1, 2]) }
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        let sink = try WAVFileSink(url: url)
+        try sink.write([1, -2, 3]); try sink.finish()
+        let d = try Data(contentsOf: url)
+        #expect(d.count == 50 && d[0..<4] == Data("RIFF".utf8) && d[40] == 6 && d[4] == 42)
+        #expect(Array(d[44...]) == [1, 0, 0xFE, 0xFF, 3, 0])
+    }
+}
+
+@Suite struct HTTPTests {
+    @Test func parsesAndRejects() throws {
+        let (m, p, h) = try HTTPConnection.parseHead(Data("GET /v1/status?x=1 HTTP/1.1\r\nHost: localhost:1\r\nX: a:b".utf8))
+        #expect(m == "GET" && p == "/v1/status" && h["host"] == "localhost:1" && h["x"] == "a:b")
+        #expect(throws: HTTPConnection.Failure.self) { try HTTPConnection.parseHead(Data("bad".utf8)) }
+        #expect(throws: HTTPConnection.Failure.self) { try HTTPConnection.parseHead(Data("GET / HTTP/1.1\r\nHost: a\r\nHost: b".utf8)) }
+        func r(_ h: [String: String]) -> String? { HTTPServer.rejection(HTTPRequest(method: "GET", path: "/", headers: h, body: Data()), port: 5) }
+        #expect(r(["host": "127.0.0.1:5"]) == nil)
+        #expect(r(["host": "evil.example:5"]) != nil && r([:]) != nil)
+        #expect(r(["host": "localhost:5", "origin": "https://evil.example"]) != nil)
+    }
+}

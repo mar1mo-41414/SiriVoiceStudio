@@ -2,8 +2,8 @@
 
 [日本語版 README →](README.md)
 
-Reads arbitrary text aloud, or saves it as WAV, using the voices macOS Siri itself uses.
-Phase 1 (technical proof) is complete; only a command-line probe exists so far.
+Reads arbitrary text aloud, or saves it as audio, using the voices macOS Siri itself uses.
+The default voice is `sakura` (Japanese Siri "Voice 2"). The engine (CLI and local HTTP API) is ready; the GUI app has not been started.
 
 ## Requirements
 
@@ -13,13 +13,16 @@ Phase 1 (technical proof) is complete; only a command-line probe exists so far.
 
 ## Usage
 
+The executable is `Engine/.build/release/sirivoice`, written as `sirivoice` below.
+
 ```bash
-./scripts/build.sh
-./build/sirivoice-probe voices
-./build/sirivoice-probe say -v sakura -o hello.wav -- "こんにちは。"
+swift build -c release --package-path Engine
+sirivoice synth -o hello.wav "こんにちは。"
+sirivoice serve
+curl -s http://127.0.0.1:47820/v1/synthesize -H 'Content-Type: application/json' -d '{"text":"こんにちは。"}' -o hello.wav
 ```
 
-Without `-o` the audio is played. `--rate` changes the speed; the engine ignores pitch and volume.
-This relies on a private macOS API and may break with any macOS update.
+The engine is not a resident service: it exits after 300 idle seconds or on `POST /v1/shutdown`.
+It relies on a private macOS API and may break with any macOS update.
 
-See the [Phase 1 report](docs/phase1-report.md) (Japanese).
+See the [engine specification](docs/engine.md) (Japanese).

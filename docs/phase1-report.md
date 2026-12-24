@@ -1,5 +1,7 @@
 # Phase 1 技術調査レポート
 
+> Phase 1 時点の記録。検証プログラムは現在 `phase1/` にある。Phase 2 は案 A で実装した。
+
 調査日: 2026-12-24 / 環境: macOS 27、Apple シリコン、SIP 有効、Xcode の macOS 27.0 SDK
 
 ## 結論
@@ -23,7 +25,7 @@
 ## 本物の Siri 音声だと判断した根拠
 
 1. `sirittsd` 自身の完了報告が `name: Sakura, footprint: premium, type: neural, version: 1362`。これは導入済みアセットの版(1362)と一致し、`neural_fallback: false`、`source_of_tts: device`(端末内で合成)だった。
-2. OS に同梱された Apple の見本音声と同じ文を合成して比べた(`scripts/compare_voice.py`)。MFCC 距離は声質の差を表し、小さいほど近い。
+2. OS に同梱された Apple の見本音声と同じ文を合成して比べた(`phase1/scripts/compare_voice.py`)。MFCC 距離は声質の差を表し、小さいほど近い。
 
 | 合成した音声 | 見本 sakura との距離 | 見本 hiro との距離 |
 |---|---|---|
@@ -80,7 +82,7 @@ Phase 2 に影響する点:
 - 動作確認は macOS 27 のみ。それ以前の版は未確認。
 - 非公開 API なので、macOS の更新で予告なく壊れる可能性がある。壊れ方は、ビルド不可、起動時のシンボル不足、`sirittsd` への接続拒否のいずれかが考えられる。
 - App Store では配布できない。サンドボックス化したアプリからの接続も未確認で、避けるのが安全。
-- 対策: 非公開 API に触れる部分をエンジンの 1 か所に閉じ込め、GUI は HTTP だけで通信する。macOS の更新後は `voices` と `scripts/compare_voice.py` で確認する。
+- 対策: 非公開 API に触れる部分をエンジンの 1 か所に閉じ込め、GUI は HTTP だけで通信する。macOS の更新後は `voices` と `phase1/scripts/compare_voice.py` で確認する。
 
 ## Phase 2 の方式案
 

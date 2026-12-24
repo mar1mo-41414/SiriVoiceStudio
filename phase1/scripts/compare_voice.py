@@ -1,6 +1,6 @@
 """Apple が OS に同梱する Siri 音声の見本と、同じ文を合成した音声を比べる。
 
-実行: uv run --no-project --python 3.12 --with librosa python scripts/compare_voice.py
+実行: uv run --no-project --python 3.12 --with librosa python phase1/scripts/compare_voice.py
 MFCC 距離が小さいほど声質が近い。見本と同名の音声が最小なら合格(終了コード 0)。
 """
 import subprocess, sys, tempfile
