@@ -248,6 +248,56 @@ import Testing
         await h.close()
     }
 
+    /// 待つ行は秒数だけを持ち、欄に打った値で待つ。文章の設定や読み上げの切り替えは影響しない。
+    @Test func waitingLines() async throws {
+        let h = try Harness([Segment(text: "一つ目です。"), Segment(text: "二つ目です。")], inspector: true), d = h.document
+        func field() -> NSTextField? { h.window.firstResponder.flatMap { ($0 as? NSTextView)?.delegate as? NSTextField } }
+        func type(_ text: String, enter: Bool = true) async {
+            guard let e = field()?.currentEditor() as? NSTextView else { Issue.record("秒数の欄に移っていない"); return }
+            e.selectAll(nil); e.insertText(text, replacementRange: none); await h.spin()
+            if enter { e.doCommand(by: #selector(NSResponder.insertNewline(_:))); await h.spin() }
+        }
+        _ = await h.focus("一つ目です。", 2)
+        d.addWait(); await h.spin(0.3)
+        #expect(d.script.segments.map(\.wait) == [nil, 1, nil] && h.focused == nil && field()?.stringValue == "1")
+        let ids = d.script.segments.map(\.id), wait = ids[1]
+        #expect(d.target == .waits([wait]) && h.all(NSTextField.self).filter(\.isEditable).map(\.stringValue) == ["1", "1"], "値の欄は、行の中と右側の待つ時間だけ")
+        await type("2.5"); #expect(d.segment(wait)?.wait == 2.5)
+        await type("３"); #expect(d.segment(wait)?.wait == 3, "全角の数字")
+        await type("9999"); #expect(d.segment(wait)?.wait == 600)
+        await type(""); #expect(d.segment(wait)?.wait == 600)
+        await type("0.4"); #expect(d.segment(wait)?.wait == 0.4)
+
+        d.selectedIDs = Set(ids); await h.spin()
+        #expect(d.target == .segments([ids[0], ids[2]]))
+        d.setValue(\.volume, 0); #expect(d.value(\.volume).value == 0 && d.segment(wait)?.settings.isEmpty == true)
+
+        (await h.focus("一つ目です。", 6)).doCommand(by: #selector(NSResponder.moveDown(_:))); await h.spin(0.2)
+        #expect(h.focused?.string == "二つ目です。", "↓ は次の文章に移る")
+        h.focused?.setSelectedRange(NSRange(location: 0, length: 0)); h.focused?.doCommand(by: #selector(NSResponder.deleteBackward(_:))); await h.spin()
+        #expect(d.script.segments.map(\.id) == ids && h.texts == ["一つ目です。", "", "二つ目です。"], "待つ行にはつながらない")
+        d.selectedIDs = [wait]; d.addSegment(); await h.spin(0.2)
+        #expect(d.script.segments.count == 4 && h.focused?.string == "")
+        h.focused?.doCommand(by: #selector(NSResponder.deleteBackward(_:))); await h.spin(0.2)
+        #expect(d.script.segments.map(\.id) == ids && d.target == .waits([wait]), "空の行は消える")
+
+        // 打っただけで確定していない秒数も、再生に使う。
+        await type("0.7", enter: false); h.model.playAll()
+        #expect(d.segment(wait)?.wait == 0.7)
+        var seen: [String] = []
+        #expect(await h.wait { if let s = h.model.playback?.segmentID, seen.last != s { seen.append(s) }; return h.model.playback?.status.state == "finished" })
+        #expect(seen == ids, "待っている間は、待つ行を再生中として示す")
+        d.selectedIDs = [ids[0]]; h.model.playWithNext()
+        #expect(await h.wait { h.model.playback?.ids == ids && h.model.playback?.status.state == "finished" })
+        #expect(h.model.alert == nil)
+        d.selectedIDs = [wait]; h.model.playSelection()
+        #expect(await h.wait { h.model.alert != nil }, "待つ行だけでは再生しない"); h.model.alert = nil
+
+        #expect(h.model.save() && (try Script(data: Data(contentsOf: d.url!))) == d.script)
+        d.undo(); #expect(d.segment(wait)?.wait != 0.7)
+        await h.close()
+    }
+
     @Test func savingAndReopening() async throws {
         let h = try Harness([Segment(text: "元の文章")])
         h.document.editSegment(h.document.script.segments[0].id) { $0.text = "変えた文章"; $0.settings.rate = 1.3 }

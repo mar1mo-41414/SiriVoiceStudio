@@ -174,6 +174,15 @@ private func convert(_ text: String, _ rules: [DictionaryRule]) throws -> String
             #expect(throws: EngineError.self) { _ = try resolve(bad) }
         }
     }
+    @Test func waitingSegments() throws {
+        let r = try decode(#"{"segments":[{"text":"あ"},{"wait":2.5},{"wait":0},{"text":"い"}]}"#)
+        #expect(try r.resolvedSegments().map(\.wait) == [nil, 2.5, 0, nil])
+        #expect(try decodeJSON(SpeechRequest.self, from: encodeJSON(r)) == r)
+        for bad in [#"{"text":"あ"},{"wait":-1}"#, #"{"text":"あ"},{"wait":601}"#, #"{"text":"あ","wait":1}"#, #"{"text":"あ"},{"wait":1,"settings":{}}"#, #"{"text":"あ"},{"wait":"1"}"#, #"{"text":"あ"},{"wait":null}"#] {
+            #expect(throws: EngineError.self) { try decode(#"{"segments":[\#(bad)]}"#).resolvedSegments() }
+        }
+        do { _ = try decode(#"{"segments":[{"wait":1}]}"#).resolvedSegments(); Issue.record("待つだけでは合成できない") } catch let e as EngineError { #expect(e.code == .nothingToSpeak) }
+    }
     @Test func rejectsMistakes() throws {
         #expect(throws: EngineError.self) { try decode(#"{"text":"a","settings":{"speed":2}}"#) }
         #expect(throws: EngineError.self) { try decode(#"{"text":1}"#) }

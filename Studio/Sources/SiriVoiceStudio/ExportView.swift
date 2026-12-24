@@ -23,7 +23,7 @@ struct ExportView: View {
         switch document.target {
         case .range(let id, let r): "選択した文字「\((document.segment(id)!.text as NSString).substring(with: r).prefix(10))」"
         case .segments(let ids): "選択した文章(\(ids.count) 個)"
-        case .none: "選択した部分"
+        case .none, .waits: "選択した部分"
         }
     }
 
@@ -75,11 +75,12 @@ struct ExportView: View {
         task = Task {
             defer { progress = nil; model.isExporting = false }
             do {
-                let parts = (scope == .all ? script.segments : try await model.selectedParts(of: document)).filter(\.isSpoken)
-                guard !parts.isEmpty else { throw StudioError("読み上げる文章がありません。無効にした文章は書き出されません") }
+                let parts = (scope == .all ? script.segments : try await model.selectedParts(of: document)).filter(\.isPlayed), spoken = parts.filter(\.isSpoken)
+                guard !spoken.isEmpty else { throw StudioError("読み上げる文章がありません。無効にした文章は書き出されません") }
                 var jobs: [(url: URL, segments: [Segment])] = []
                 if mode != .separate { jobs.append((folder.appendingPathComponent(base + ".wav"), parts)) }
-                if mode != .joined { jobs += zip(ExportNaming.files(base: base, segments: parts), parts).map { (folder.appendingPathComponent($0), [$1]) } }
+                // 待つ行は、つないだ音声にだけ入れる。
+                if mode != .joined { jobs += zip(ExportNaming.files(base: base, segments: spoken), spoken).map { (folder.appendingPathComponent($0), [$1]) } }
                 let existing = jobs.map(\.url).filter { FileManager.default.fileExists(atPath: $0.path) }
                 guard existing.isEmpty || confirmOverwrite(existing) else { return }
 

@@ -5,7 +5,7 @@ import StudioCore
 /// 開いている台本 1 つ分。
 @MainActor @Observable final class Document: Identifiable {
     struct FocusRequest: Equatable { let id: String, range: NSRange }
-    enum Target: Equatable { case none, segments([String]), range(String, NSRange) }
+    enum Target: Equatable { case none, segments([String]), waits([String]), range(String, NSRange) }
 
     let id: UUID
     private(set) var script: Script
@@ -29,7 +29,7 @@ import StudioCore
     /// まだファイルが無い台本は、テキストから作った直後でも未保存として扱う。
     var isDirty: Bool { url == nil ? !isEmpty : script != saved }
     /// 新規作成したまま何も書いていない台本。黙って閉じてよい。
-    var isEmpty: Bool { url == nil && script.segments.allSatisfy(\.isBlank) }
+    var isEmpty: Bool { url == nil && script.segments.allSatisfy { $0.isBlank && !$0.isWait } }
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
 
@@ -40,8 +40,9 @@ import StudioCore
 
     var target: Target {
         if let focusedID, textSelection.length > 0, let s = segment(focusedID), NSMaxRange(textSelection) <= s.length { return .range(focusedID, textSelection) }
-        let ids = selectedSegments.map(\.id)
-        return ids.isEmpty ? .none : .segments(ids)
+        // 待つ行には設定が無いので、文章と一緒に選んだときは文章だけを対象にする。
+        let ids = selectedSegments.filter { !$0.isWait }.map(\.id), waits = selectedSegments.filter(\.isWait).map(\.id)
+        return !ids.isEmpty ? .segments(ids) : waits.isEmpty ? .none : .waits(waits)
     }
 
     // MARK: 編集
@@ -68,6 +69,7 @@ import StudioCore
         for key in conversions.keys where !ids.contains(key) { conversions[key] = nil }
     }
 
+    /// 待つ行では、秒数の欄に移る。
     func focus(_ id: String, _ range: NSRange) {
         selectedIDs = [id]; focusedID = id; textSelection = range
         focusRequest = FocusRequest(id: id, range: range)
@@ -95,11 +97,18 @@ import StudioCore
     func mergeWithPrevious(_ id: String) {
         guard let i = index(id), i > 0 else { return }
         let previous = script.segments[i - 1]
+        guard !previous.isWait else {
+            // 待つ行にはつなげられない。空の行なら、その行だけを消す。
+            if script.segments[i].length == 0 { edit { $0.segments.remove(at: i) }; focus(previous.id, NSRange(location: 0, length: 0)) }
+            return
+        }
         edit { s in s.segments[i - 1].append(s.segments[i]); s.segments.remove(at: i) }
         focus(previous.id, NSRange(location: previous.length, length: 0))
     }
-    func addSegment() {
-        let new = Segment(), last = script.segments.lastIndex { selectedIDs.contains($0.id) } ?? script.segments.count - 1
+    func addSegment() { insert(Segment()) }
+    func addWait() { insert(Segment(wait: 1)) }
+    private func insert(_ new: Segment) {
+        let last = script.segments.lastIndex { selectedIDs.contains($0.id) } ?? script.segments.count - 1
         edit { $0.segments.insert(new, at: last + 1) }
         focus(new.id, NSRange(location: 0, length: 0))
     }
@@ -135,17 +144,17 @@ import StudioCore
 
     func setValue(_ path: WritableKeyPath<SpeechSettings, Double?>, _ value: Double?) {
         switch target {
-        case .none: break
+        case .none, .waits: break
         case .range(let id, let r): editSegment(id, "range-\(path)-\(r)") { $0.set(path, to: value, in: r) }
         case .segments(let ids): edit("segments-\(path)-\(ids)") { s in for i in s.segments.indices where ids.contains(s.segments[i].id) { s.segments[i].settings[keyPath: path] = value } }
         }
     }
     func value(_ path: WritableKeyPath<SpeechSettings, Double?>) -> (value: Double?, mixed: Bool) {
         switch target {
-        case .none: return (nil, false)
+        case .none, .waits: return (nil, false)
         case .range(let id, let r): return segment(id)?.value(path, in: r) ?? (nil, false)
         case .segments:
-            let values = selectedSegments.map { $0.settings[keyPath: path] }, first = values.first ?? nil
+            let values = selectedSegments.filter { !$0.isWait }.map { $0.settings[keyPath: path] }, first = values.first ?? nil
             return values.allSatisfy { $0 == first } ? (first, false) : (nil, true)
         }
     }
@@ -154,6 +163,11 @@ import StudioCore
         if case .range(let id, _) = target, path != \.preSilence, path != \.postSilence, let v = segment(id)?.settings[keyPath: path] { return v }
         if case .range = target, path == \.preSilence || path == \.postSilence { return nil }
         return script.settings[keyPath: path]
+    }
+
+    func setWait(_ value: Double, _ ids: [String]) {
+        let value = min(max(value, Segment.waitLimits.lowerBound), Segment.waitLimits.upperBound)
+        edit("wait-\(ids)") { s in for i in s.segments.indices where ids.contains(s.segments[i].id) && s.segments[i].isWait { s.segments[i].wait = value } }
     }
 
     // MARK: 保存

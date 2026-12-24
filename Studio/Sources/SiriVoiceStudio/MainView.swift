@@ -42,7 +42,7 @@ struct MainView: View {
         }
         ToolbarItemGroup {
             Button("辞書", systemImage: "character.book.closed") { openWindow(id: "dictionary") }.help("辞書を開く(⌥⌘D)")
-            Button("書き出す", systemImage: "square.and.arrow.up") { model.exportShown = true }.help("音声を書き出す(⌘E)")
+            Button("書き出す", systemImage: "square.and.arrow.up") { model.showExport() }.help("音声を書き出す(⌘E)")
             Button("設定", systemImage: "sidebar.trailing") { inspectorShown.toggle() }.help("設定の表示 / 非表示")
         }
     }
@@ -107,6 +107,7 @@ struct ScriptEditor: View {
                     }
                     HStack(spacing: 20) {
                         Button("文章を追加", systemImage: "plus") { document.selectedIDs = []; document.addSegment() }
+                        Button("待つ行を追加", systemImage: "hourglass") { document.selectedIDs = []; document.addWait() }.help("指定した秒数だけ待つ行を、最後に追加します")
                         if document.isEmpty {
                             Button("テキストから台本を作成…", systemImage: "doc.plaintext") { model.importText() }.help("テキストファイルの 1 行を 1 つの文章にします(⇧⌘O)")
                         }
@@ -128,7 +129,7 @@ private struct StatusBar: View {
     var body: some View {
         HStack {
             let spoken = document.script.segments.filter(\.isSpoken)
-            Text("\(document.script.segments.count) 文章(読み上げ \(spoken.count))・\(spoken.reduce(0) { $0 + $1.text.count }) 文字")
+            Text("\(document.script.segments.filter { !$0.isWait }.count) 文章(読み上げ \(spoken.count))・\(spoken.reduce(0) { $0 + $1.text.count }) 文字")
             Spacer()
             if let p = model.playback, p.isActive {
                 let n = p.status.segment.map { "\($0 + 1)/\(p.ids.count) " } ?? ""
@@ -160,32 +161,18 @@ private struct SegmentRow: View {
                 .frame(width: 14, height: 26).contentShape(.rect).draggable(SegmentDrag(id: segment.id))
                 .opacity(isHovering ? 1 : 0.35).help("ドラッグで並べ替え").accessibilityHidden(true)
             Button {
-                for w in NSApp.windows where w.firstResponder is SegmentNSTextView { w.makeFirstResponder(nil) }
+                // 秒数などの欄で入力中の値は、選択が変わる前に確定させる。
+                for w in NSApp.windows where w.firstResponder is SegmentNSTextView || (w.firstResponder as? NSTextView)?.isFieldEditor == true { w.makeFirstResponder(nil) }
                 let m = NSEvent.modifierFlags
                 document.select(segment.id, extend: m.contains(.shift), toggle: m.contains(.command))
             } label: {
-                Group { if isReading { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint) } else { Text("\(number)").monospacedDigit().foregroundStyle(.secondary) } }
+                Group { if isReading { Image(systemName: segment.isWait ? "play.fill" : "speaker.wave.2.fill").foregroundStyle(.tint) } else { Text("\(number)").monospacedDigit().foregroundStyle(.secondary) } }
                     .frame(width: 34, height: 26).contentShape(.rect)
             }
             .buttonStyle(.plain).padding(.leading, -8)
-            .help("クリックで文章を選択(⌘/⇧で複数)").accessibilityLabel("文章 \(number) を選択")
+            .help("クリックで行を選択(⌘/⇧で複数)").accessibilityLabel(segment.isWait ? "待つ行 \(number) を選択" : "文章 \(number) を選択")
 
-            VStack(alignment: .leading, spacing: 2) {
-                SegmentTextView(document: document, segment: segment, conversion: document.conversion(for: segment),
-                                isFocused: document.focusedID == segment.id, focusRequest: document.focusRequest)
-                    .id(segment.id)
-                if !segment.settings.isEmpty { Text(segment.settings.summary).font(.caption).foregroundStyle(.secondary) }
-            }
-            .padding(.vertical, 1)
-
-            Button("この文章を試聴", systemImage: "play.circle") { model.playWholeSegment(segment.id) }
-                .labelStyle(.iconOnly).buttonStyle(.borderless).padding(.top, 5).opacity(isHovering || selected ? 1 : 0).help("この文章を試聴")
-            Toggle("読み上げる", isOn: Binding(get: { segment.enabled }, set: { on in
-                // 複数選択中なら、まとめて切り替える。
-                let ids = selected ? document.selectedIDs : [segment.id]
-                document.edit { s in for i in s.segments.indices where ids.contains(s.segments[i].id) { s.segments[i].enabled = on } }
-            }))
-            .labelsHidden().toggleStyle(.checkbox).padding(.top, 5).help("この文章を読み上げる")
+            if let wait = segment.wait { WaitCell(document: document, id: segment.id, wait: wait) } else { textCell(selected) }
         }
         .padding(.leading, 2).padding(.trailing, 6).padding(.vertical, 3)
         .background(isReading ? AnyShapeStyle(.tint.opacity(0.16)) : selected ? AnyShapeStyle(.quaternary.opacity(0.7)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
@@ -195,8 +182,11 @@ private struct SegmentRow: View {
             document.move(id, before: segment.id); return true
         }
         .contextMenu {
-            Button("この文章を試聴") { model.playWholeSegment(segment.id) }
-            Button("文ごとに分ける") { pick(); document.splitIntoSentences() }
+            if !segment.isWait {
+                Button("この文章を試聴") { model.playWholeSegment(segment.id) }
+                Button("文ごとに分ける") { pick(); document.splitIntoSentences() }
+            }
+            Button("下に待つ行を追加") { document.select(segment.id, extend: false, toggle: false); document.addWait() }
             Button("上へ移動") { pick(); document.moveSelected(by: -1) }
             Button("下へ移動") { pick(); document.moveSelected(by: 1) }
             Divider()
@@ -207,4 +197,53 @@ private struct SegmentRow: View {
         }
     }
     private func pick() { if !document.selectedIDs.contains(segment.id) { document.select(segment.id, extend: false, toggle: false) } }
+
+    @ViewBuilder private func textCell(_ selected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            SegmentTextView(document: document, segment: segment, conversion: document.conversion(for: segment),
+                            isFocused: document.focusedID == segment.id, focusRequest: document.focusRequest)
+                .id(segment.id)
+            if !segment.settings.isEmpty { Text(segment.settings.summary).font(.caption).foregroundStyle(.secondary) }
+        }
+        .padding(.vertical, 1)
+
+        Button("この文章を試聴", systemImage: "play.circle") { model.playWholeSegment(segment.id) }
+            .labelStyle(.iconOnly).buttonStyle(.borderless).padding(.top, 5).opacity(isHovering || selected ? 1 : 0).help("この文章を試聴")
+        Toggle("読み上げる", isOn: Binding(get: { segment.enabled }, set: { on in
+            // 複数選択中なら、まとめて切り替える。
+            let ids = selected ? document.selectedIDs : [segment.id]
+            document.edit { s in for i in s.segments.indices where ids.contains(s.segments[i].id) && !s.segments[i].isWait { s.segments[i].enabled = on } }
+        }))
+        .labelsHidden().toggleStyle(.checkbox).padding(.top, 5).help("この文章を読み上げる")
+    }
+}
+
+/// 待つ行の中身。秒数だけを持つ。
+private struct WaitCell: View {
+    let document: Document, id: String, wait: Double
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "hourglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            WaitField(value: wait) { document.setWait($0, [id]) }.focused($focused).textFieldStyle(.roundedBorder)
+            Text("秒待つ").foregroundStyle(.secondary)
+            Spacer()
+        }
+        .frame(minHeight: 28)
+        .onChange(of: focused) { _, on in if on { document.select(id, extend: false, toggle: false) } }
+        .onChange(of: document.focusRequest, initial: true) { _, r in
+            guard r?.id == id else { return }
+            // 追加した直後は欄がまだ画面に無いので、次の周期に回す。
+            DispatchQueue.main.async { document.focusRequest = nil; focused = true }
+        }
+    }
+}
+
+struct WaitField: View {
+    let value: Double?, change: (Double) -> Void
+    var body: some View {
+        TextField("待つ秒数", value: Binding(get: { value }, set: { if let v = $0, v != value { change(v) } }), format: .number.precision(.fractionLength(0...2)), prompt: Text("—"))
+            .labelsHidden().multilineTextAlignment(.trailing).frame(width: 60)
+    }
 }

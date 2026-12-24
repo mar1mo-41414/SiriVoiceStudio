@@ -157,6 +157,21 @@ private func R(_ a: Int, _ n: Int) -> NSRange { NSRange(location: a, length: n) 
         let s = Script(segments: [Segment(text: "a"), Segment(text: "b", enabled: false), Segment(text: "  ")])
         #expect(s.request(for: s.segments).segments.map(\.text) == ["a"])
     }
+    @Test func waitingLines() throws {
+        let s = Script(settings: SpeechSettings(rate: 2), segments: [Segment(text: "a"), Segment(wait: 2.5), Segment(text: "b", enabled: false)])
+        #expect(try Script(data: s.data()) == s)
+        #expect(!s.segments[1].isSpoken && s.segments.map(\.isPlayed) == [true, true, false])
+        let parts = try JSONSerialization.jsonObject(with: JSONEncoder().encode(s.request(for: s.segments).segments)) as! [[String: Any]]
+        #expect(parts.count == 2 && parts[0]["wait"] == nil && parts[0]["text"] as? String == "a")
+        #expect(parts[1].count == 1 && parts[1]["wait"] as? Double == 2.5, "待つ行は秒数だけを送る")
+        #expect(!String(decoding: try Script(segments: [Segment(text: "a")]).data(), as: UTF8.self).contains("wait"), "ふつうの行の書き方は変えない")
+        let hand = try Script(data: Data(#"{"version":1,"segments":[{"text":"a"},{"wait":3,"enabled":false,"settings":{"rate":2}}]}"#.utf8)).segments[1]
+        #expect(hand.wait == 3 && hand.isPlayed && hand.settings.isEmpty, "画面に出ない設定は残さない")
+        for bad in [#"{"wait":-1}"#, #"{"wait":601}"#, #"{"wait":1,"text":"a"}"#, #"{"wait":"1"}"#, "{}"] {
+            #expect(throws: StudioError.self) { try Script(data: Data(#"{"version":1,"segments":[\#(bad)]}"#.utf8)) }
+        }
+        #expect(Segment(wait: 1).sentences().count == 1)
+    }
     @Test func sentences() {
         #expect(SentenceSplitter.split("一。二！？三\n\n四") == ["一。", "二！？", "三", "四"])
         #expect(SentenceSplitter.split("「はい。」と言った。次。") == ["「はい。」と言った。", "次。"])
@@ -227,6 +242,8 @@ private func R(_ a: Int, _ n: Int) -> NSRange { NSRange(location: a, length: n) 
         let parts = try await length([one]) + length([two])
         #expect(try await abs(length([one, off, two]) - parts - 2) < 0.1)
         #expect(try await abs(length([two, one], SpeechSettings(gapAfter: 1)) - parts - 1) < 0.1)
+        #expect(try await abs(length([one, Segment(wait: 1.5), two]) - parts - 3.5) < 0.1, "行間と待つ時間は足し合わせる")
+        #expect(try await abs(length([two, Segment(wait: 1.5), one, Segment(wait: 1)]) - parts - 2.5 - 2) < 0.1, "最後の待つ行も入る")
         await #expect(throws: StudioError.self) { _ = try await c.export(Script(voice: "nobody").request(for: [s]), to: url) }
         try await c.removeDictionary("main")
     }

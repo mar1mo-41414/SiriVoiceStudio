@@ -129,6 +129,7 @@ import UniformTypeIdentifiers
         rememberItems()
         return true
     }
+    func showExport() { endTextEditing(); exportShown = true }
     /// 保存するか尋ねる。続けてよければ true。
     private func confirmSave(_ d: Document) -> Bool {
         guard d.isDirty, !d.isEmpty else { return true }
@@ -239,6 +240,7 @@ import UniformTypeIdentifiers
         start(d) { [s] in [s] }
     }
     func playToEnd() {
+        endTextEditing()
         guard let d = current else { return }
         let first = d.script.segments.firstIndex { d.selectedIDs.contains($0.id) } ?? 0
         start(d) { Array(d.script.segments[first...]) }
@@ -246,10 +248,10 @@ import UniformTypeIdentifiers
     /// 選択中の文章と、その次に読む文章を続けて再生する。行間を確かめるために使う。
     func playWithNext() {
         guard let d = current, let last = d.script.segments.lastIndex(where: { d.selectedIDs.contains($0.id) }) else { return }
-        let next = d.script.segments[(last + 1)...].first(where: \.isSpoken)
-        start(d) { d.selectedSegments.map { var s = $0; s.enabled = true; return s } + (next.map { [$0] } ?? []) }
+        let rest = d.script.segments[(last + 1)...], next = rest.firstIndex(where: \.isSpoken)
+        start(d) { d.selectedSegments.map { var s = $0; s.enabled = true; return s } + (next.map { Array(rest[...$0]) } ?? []) }
     }
-    func playAll() { guard let d = current else { return }; start(d) { d.script.segments } }
+    func playAll() { endTextEditing(); guard let d = current else { return }; start(d) { d.script.segments } }
 
     private func start(_ d: Document, _ parts: @escaping () async throws -> [Segment]) {
         let old = playTask
@@ -257,9 +259,9 @@ import UniformTypeIdentifiers
         playTask = Task {
             await old?.value  // 前の要求が後から届いて、新しい再生を止めないようにする
             do {
-                let spoken = try await parts().filter(\.isSpoken)
-                guard !spoken.isEmpty else { throw StudioError("読み上げる文章がありません") }
-                playback = Playback(documentID: d.id, ids: spoken.map(\.id), status: try await engine.play(d.script.request(for: spoken)))
+                let played = try await parts().filter(\.isPlayed)
+                guard played.contains(where: \.isSpoken) else { throw StudioError("読み上げる文章がありません") }
+                playback = Playback(documentID: d.id, ids: played.map(\.id), status: try await engine.play(d.script.request(for: played)))
                 while playback?.isActive == true {
                     try await Task.sleep(for: .milliseconds(150))
                     let s = try await engine.status().playback

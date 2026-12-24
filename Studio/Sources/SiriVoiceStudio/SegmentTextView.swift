@@ -168,8 +168,9 @@ struct SegmentTextView: NSViewRepresentable {
             }
         }
         private func move(_ offset: Int, end: Bool) -> Bool {
-            guard let i = document.index(id), document.script.segments.indices.contains(i + offset) else { return false }
-            let s = document.script.segments[i + offset]
+            guard let i = document.index(id) else { return false }
+            let list = document.script.segments, rest = offset > 0 ? Array(list[(i + 1)...]) : list[..<i].reversed()
+            guard let s = rest.first(where: { !$0.isWait }) else { return false }
             document.focus(s.id, NSRange(location: end ? s.length : 0, length: 0))
             return true
         }

@@ -17,7 +17,7 @@ The default voice is `sakura` (Japanese Siri "Voice 2"). It consists of an engin
 Studio/scripts/build_app.sh
 ```
 
-This creates `Studio/build/SiriVoice Studio.app` with the engine bundled. Edit a script sentence by sentence, change speed, pitch, volume, silence and pronunciation per sentence or per selected characters, set the gap between lines, preview, and export WAV files. You can also create a script from a plain text file with one sentence per line (File menu, ⇧⌘O).
+This creates `Studio/build/SiriVoice Studio.app` with the engine bundled. Edit a script sentence by sentence, change speed, pitch, volume, silence and pronunciation per sentence or per selected characters, set the gap between lines, insert lines that just wait for a given number of seconds, preview, and export WAV files. You can also create a script from a plain text file with one sentence per line (File menu, ⇧⌘O).
 
 ## Engine
 

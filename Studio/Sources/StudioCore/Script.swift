@@ -49,7 +49,11 @@ public struct Segment: Codable, Equatable, Identifiable, Sendable {
     public var settings: SpeechSettings
     public var ranges: [StyledRange]
     public var readings: [Reading]
+    /// 何も読まずに待つ秒数。値がある行は「待つ行」で、文章も設定も持たない。
+    public var wait: Double?
+    public static let waitLimits = 0.0...600
 
+    public init(id: String = UUID().uuidString.lowercased(), wait: Double) { self.init(id: id); self.wait = wait }
     public init(id: String = UUID().uuidString.lowercased(), text: String = "", enabled: Bool = true, settings: SpeechSettings = .init(),
                 ranges: [StyledRange] = [], readings: [Reading] = []) {
         self.id = id; self.text = text; self.enabled = enabled; self.settings = settings; self.ranges = ranges; self.readings = readings
@@ -57,6 +61,11 @@ public struct Segment: Codable, Equatable, Identifiable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString.lowercased()
+        wait = try c.decodeIfPresent(Double.self, forKey: .wait)
+        guard wait == nil else {
+            text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+            enabled = true; settings = .init(); ranges = []; readings = []; return
+        }
         text = try c.decode(String.self, forKey: .text)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         settings = try c.decodeIfPresent(SpeechSettings.self, forKey: .settings) ?? .init()
@@ -65,6 +74,7 @@ public struct Segment: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var length: Int { (text as NSString).length }
+    public var isWait: Bool { wait != nil }
     public var isBlank: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     // MARK: 文字の編集
@@ -184,6 +194,7 @@ public struct Segment: Codable, Equatable, Identifiable, Sendable {
 
     func validate(_ number: Int) throws {
         func bad(_ what: String) -> StudioError { StudioError("\(number) 番目の文章の\(what)が正しくありません") }
+        if let wait { guard Self.waitLimits.contains(wait), text.isEmpty else { throw StudioError("\(number) 番目の待つ行が正しくありません") } }
         var end = 0
         for r in ranges.sorted(by: { $0.location < $1.location }) {
             guard r.location >= end, r.length > 0, r.location <= length, r.length <= length - r.location, r.settings.gapAfter == nil else { throw bad("範囲の設定") }
@@ -248,19 +259,26 @@ public struct Script: Codable, Equatable, Sendable {
         return try e.encode(self)
     }
 
-    /// エンジンに渡す要求。無効な文章と空の文章は含めない。
+    /// エンジンに渡す要求。無効な文章と空の文章は含めず、待つ行は含める。
     public func request(for segments: [Segment], format: String = "wav") -> SpeechRequest {
-        SpeechRequest(voice: voice, language: language, settings: settings, dictionaries: dictionaries, segments: segments.filter(\.isSpoken).map {
-            .init(text: $0.text, settings: $0.settings, ranges: $0.ranges, readings: $0.readings)
+        SpeechRequest(voice: voice, language: language, settings: settings, dictionaries: dictionaries, segments: segments.filter(\.isPlayed).map {
+            $0.isWait ? .init(wait: $0.wait) : .init(text: $0.text, settings: $0.settings, ranges: $0.ranges, readings: $0.readings)
         }, format: format)
     }
 }
 
-extension Segment { public var isSpoken: Bool { enabled && !isBlank } }
+extension Segment {
+    public var isSpoken: Bool { enabled && !isBlank }
+    /// 再生と書き出しに含める行。
+    public var isPlayed: Bool { isSpoken || isWait }
+}
 
 /// `POST /v1/synthesize` と `/v1/play` の本文。
 public struct SpeechRequest: Encodable, Equatable, Sendable {
-    public struct Part: Encodable, Equatable, Sendable { public let text: String, settings: SpeechSettings, ranges: [StyledRange], readings: [Reading] }
+    /// 文章か、待つ秒数のどちらか一方。nil の項目は送らない。
+    public struct Part: Encodable, Equatable, Sendable {
+        public var text: String?, settings: SpeechSettings?, ranges: [StyledRange]?, readings: [Reading]?, wait: Double?
+    }
     public let voice: String, language: String, settings: SpeechSettings, dictionaries: [String]?, segments: [Part], format: String
 }
 

@@ -1,7 +1,7 @@
 # SiriVoice Engine API 説明書
 
 SiriVoice Engine は、macOS の Siri の声で文章を読み上げるエンジンです。このエンジンを、ほかのプログラムから HTTP で使う方法を説明します。
-対象はエンジン 0.4.0 です。アプリの使い方やコマンドだけで使う方法は [全体の説明書](manual.md) にあります。
+対象はエンジン 0.5.0 です。アプリの使い方やコマンドだけで使う方法は [全体の説明書](manual.md) にあります。
 
 ## 目次
 
@@ -183,10 +183,11 @@ sirivoice serve --port 47820 --idle-timeout 300
 
 | 項目 | 型 | 意味 |
 |---|---|---|
-| `text` | 文字列 | 読み上げる文章(必須) |
+| `text` | 文字列 | 読み上げる文章(`wait` を書くとき以外は必須) |
 | `settings` | オブジェクト | この区間の声の調整。書いた項目だけが全体の設定より優先される |
 | `ranges` | 配列 | [一部分だけの設定](#7-文章の一部分だけを変える-ranges) |
 | `readings` | 配列 | [その場所だけの読み](#8-読みを-1-か所だけ直す-readings) |
+| `wait` | 数値 | 読まずに待つ秒数(0〜600)。[待つだけの区間](#待つだけの区間-wait)になる。ほかの項目と一緒には書けない |
 
 長い文章は、エンジンが文の切れ目で分けて合成し、自然な間でつなぎます。自分で分ける必要はありません。
 
@@ -281,6 +282,27 @@ curl -s -N http://127.0.0.1:47820/v1/synthesize -H 'Content-Type: application/js
   ]
 }
 ```
+
+### 待つだけの区間: `wait`
+
+何も読まずに、指定した秒数だけ待つ区間です。
+
+```json
+{
+  "segments": [
+    {"text": "それでは、スタートです。"},
+    {"wait": 5},
+    {"text": "そこまでです。"}
+  ]
+}
+```
+
+- 書けるのは `wait` だけです。`text` や `settings` を一緒に書くとエラー(`invalid_request`)になります。
+- 前後の自然な間は入りません。前の区間の `postSilence` と `gapAfter`(全体の `settings` の値を含む)、次の区間の `preSilence` は、指定があれば `wait` に足されます。`wait` のあとに `gapAfter` は入りません。
+- `gapAfter` と違い、最初や最後の区間でも入ります。
+- 続けて書くと、足し合わせた長さになります。
+- 区間の番号(`playback.segment` など)では、ほかの区間と同じように 1 つに数えます。
+- `wait` だけの要求は、読む文章が無いので `nothing_to_speak` になります。
 
 ## 7. 文章の一部分だけを変える: `ranges`
 
@@ -425,7 +447,7 @@ curl -s http://127.0.0.1:47820/v1/status
   "playback": {"id": "c69fb7d3-…", "position": 0.8, "segment": 0, "state": "playing"},
   "syntheses": [{"segment": 3, "segments": 10}],
   "uptime": 1.8,
-  "version": "0.4.0"
+  "version": "0.5.0"
 }
 ```
 
@@ -583,7 +605,7 @@ curl -s -X DELETE http://127.0.0.1:47820/v1/dictionary/names
 | 404 | `dictionary_not_found` | その `id` の辞書が無い |
 | 405 | `method_not_allowed` | メソッドが違う |
 | 409 | `not_playing` | 再生していないのに、一時停止か再開をした |
-| 422 | `nothing_to_speak` | 文章が空か、記号だけで、読む文字が無い |
+| 422 | `nothing_to_speak` | 文章が空か、記号や `wait` だけで、読む文字が無い |
 
 ### エンジンや Mac の状態によるもの
 

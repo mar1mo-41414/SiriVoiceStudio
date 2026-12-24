@@ -86,6 +86,27 @@ def test_segments():
         mixed, _ = s.synth(segments=[{"text": "今日は"}, {"text": "とても", "settings": {"rate": 0.5, "volume": 2}}, {"text": "良い天気です。"}, {"text": "……"}])
         assert len(mixed) > 48000
 
+def test_wait():
+    with Server() as s:
+        a, b = "今日は良い天気です。", "明日は雨です。"
+        la, lb = len(s.synth(text=a)[0]), len(s.synth(text=b)[0])
+        def extra(*parts, **kw): return (len(s.synth(segments=list(parts), **kw)[0]) - la - lb) / 48000
+        A, B = {"text": a}, {"text": b}
+        for want, got in [(2, extra(A, {"wait": 2}, B)), (3.5, extra(A, {"wait": 2}, {"wait": 1.5}, B)), (0, extra(A, {"wait": 0}, B)),
+                          (2.75, extra({"text": a, "settings": {"postSilence": 0.5}}, {"wait": 2}, {"text": b, "settings": {"preSilence": 0.25}})),
+                          (3, extra({"text": a, "settings": {"gapAfter": 1}}, {"wait": 2}, B)), (3, extra(A, {"wait": 2}, B, settings={"gapAfter": 1})),
+                          (1 + 0.28 + 2, extra({"wait": 1}, A, B, {"wait": 2}))]:
+            assert abs(got - want) < 0.1, (want, got)
+        pcm, _ = s.synth(segments=[{"wait": 1}, A, {"wait": 2}])
+        assert not any(pcm[:48000]) and not any(pcm[-96000:]), "前後の待ち時間は完全な無音"
+        code, body = s.call("POST", "/v1/synthesize", {"segments": [{"wait": 1}]})[:2]
+        assert code == 422 and body["error"]["code"] == "nothing_to_speak", (code, body)
+        # 待っている間も、再生中の区間として数える。長く待つ途中でも、すぐ止められる。
+        s.call("POST", "/v1/play", {"segments": [{"text": "短い。", "settings": {"volume": 0}}, {"wait": 600}, B]})
+        def state(): return s.call("GET", "/v1/status")[1]["playback"]
+        assert until(lambda: state().get("segment") == 1, 15), state()
+        t = time.time(); s.call("POST", "/v1/stop"); assert state()["state"] == "stopped" and time.time() - t < 1
+
 def test_ranges():
     with Server() as s:
         text = "今日はとても良い天気です。"

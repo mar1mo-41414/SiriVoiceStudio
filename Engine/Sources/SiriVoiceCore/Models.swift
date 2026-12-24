@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Engine {
-    public static let version = "0.4.0"
+    public static let version = "0.5.0"
     public static let sampleRate = 48_000
     public static let defaultVoice = "sakura"
     public static let defaultLanguage = "ja-JP"
@@ -180,17 +180,35 @@ public struct SpeechSegment: Codable, Equatable, Sendable {
     public var settings: SpeechSettings
     public var readings: [Reading]
     public var ranges: [SpeechRange]
-    enum CodingKeys: String, CodingKey, CaseIterable { case text, settings, readings, ranges }
+    /// 何も読まずに待つ秒数。指定した区間には、文章も設定も付けられない。
+    public var wait: Double?
+    public static let waitLimits = 0.0...600
+    enum CodingKeys: String, CodingKey, CaseIterable { case text, settings, readings, ranges, wait }
     public init(text: String, settings: SpeechSettings = .init(), readings: [Reading] = [], ranges: [SpeechRange] = []) {
         self.text = text; self.settings = settings; self.readings = readings; self.ranges = ranges
     }
+    public init(wait: Double) { self.init(text: ""); self.wait = wait }
     public init(from decoder: Decoder) throws {
         try rejectUnknownKeys(decoder, CodingKeys.self)
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        text = try c.decode(String.self, forKey: .text)
-        settings = try c.decodeIfPresent(SpeechSettings.self, forKey: .settings) ?? .init()
-        readings = try c.decodeIfPresent([Reading].self, forKey: .readings) ?? []
-        ranges = try c.decodeIfPresent([SpeechRange].self, forKey: .ranges) ?? []
+        if let wait = try c.decodeIfPresent(Double.self, forKey: .wait) {
+            guard c.allKeys.count == 1 else { throw EngineError(.invalidRequest, "wait を指定した区間には、ほかの項目を指定できません") }
+            self.init(wait: wait); return
+        }
+        self.init(text: try c.decode(String.self, forKey: .text), settings: try c.decodeIfPresent(SpeechSettings.self, forKey: .settings) ?? .init(),
+                  readings: try c.decodeIfPresent([Reading].self, forKey: .readings) ?? [], ranges: try c.decodeIfPresent([SpeechRange].self, forKey: .ranges) ?? [])
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        if let wait { try c.encode(wait, forKey: .wait); return }
+        try c.encode(text, forKey: .text); try c.encode(settings, forKey: .settings)
+        try c.encode(readings, forKey: .readings); try c.encode(ranges, forKey: .ranges)
+    }
+    func validate() throws {
+        if let wait, !Self.waitLimits.contains(wait) {
+            throw EngineError(.invalidRequest, "wait は \(Self.waitLimits.lowerBound)〜\(Self.waitLimits.upperBound) で指定してください: \(wait)")
+        }
+        try settings.validate(); _ = try Reading.validated(readings, in: text); _ = try SpeechRange.validated(ranges, in: text)
     }
 }
 
@@ -232,7 +250,7 @@ public struct SpeechRequest: Codable, Equatable, Sendable {
         case (nil, let s?): list = s
         default: throw EngineError(.invalidRequest, "text と segments のどちらか一方を指定してください")
         }
-        for s in list { try s.settings.validate(); _ = try Reading.validated(s.readings, in: s.text); _ = try SpeechRange.validated(s.ranges, in: s.text) }
+        for s in list { try s.validate() }
         guard list.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             throw EngineError(.nothingToSpeak, "テキストが空です")
         }

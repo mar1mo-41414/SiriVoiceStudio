@@ -22,6 +22,7 @@ private struct SelectionSettings: View {
     private var heading: String {
         switch document.target {
         case .none: "文章を選んでください"
+        case .waits(let ids): ids.count == 1 ? "待つ行 \((document.index(ids[0]) ?? 0) + 1)" : "\(ids.count) 個の待つ行"
         case .range(let id, let r): "選択した文字「\(short((document.segment(id)!.text as NSString).substring(with: r)))」"
         case .segments(let ids): ids.count == 1 ? "文章 \((document.index(ids[0]) ?? 0) + 1)" : "\(ids.count) 個の文章"
         }
@@ -33,7 +34,7 @@ private struct SelectionSettings: View {
         let target = document.target
         Form {
             Section(heading) {
-                if target != .none {
+                if case .waits(let ids) = target { WaitSetting(document: document, ids: ids) } else if target != .none {
                     ForEach(SettingItem.all) { item in
                         let v = document.value(item.path)
                         SettingRow(item: item, value: v.value, mixed: v.mixed, inherited: document.inherited(item.path)) { document.setValue(item.path, $0) } finished: {
@@ -57,9 +58,30 @@ private struct SelectionSettings: View {
     }
     /// 読みを表示する文章。1 つだけ選んでいるときに限る。
     private var wordsID: String? {
-        switch document.target { case .range(let id, _): id; case .segments(let ids): ids.count == 1 ? ids[0] : nil; case .none: nil }
+        switch document.target { case .range(let id, _): id; case .segments(let ids): ids.count == 1 ? ids[0] : nil; case .none, .waits: nil }
     }
     private func rangeIn(_ id: String) -> NSRange? { if case .range(_, let r) = document.target { r } else { nil } }
+}
+
+/// 待つ行に出す、ただ 1 つの値。
+private struct WaitSetting: View {
+    let document: Document, ids: [String]
+    var body: some View {
+        let values = ids.compactMap { document.segment($0)?.wait }, same = values.allSatisfy { $0 == values.first } ? values.first : nil
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text("待つ時間")
+                Spacer()
+                if same == nil { Text("複数の値").foregroundStyle(.secondary) }
+                WaitField(value: same) { document.setWait($0, ids) }
+                Text("秒").foregroundStyle(.secondary)
+            }
+            Slider(value: Binding(get: { min(same ?? values.first ?? 0, 10) }, set: { v in
+                let clean = (v * 10).rounded() / 10
+                if clean != same { document.setWait(clean, ids) }
+            }), in: 0...10).controlSize(.small).labelsHidden().accessibilityLabel("待つ時間")
+        }
+    }
 }
 
 private struct SettingRow: View {

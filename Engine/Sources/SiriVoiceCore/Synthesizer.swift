@@ -32,6 +32,7 @@ public final class Synthesizer: @unchecked Sendable {
             var left = Int((seconds * Double(Engine.sampleRate)).rounded())
             while left > 0 {
                 try cancel.check()
+                try sink.waitForCapacity(cancel)  // 長い無音でも、再生より先にためこみすぎない
                 let n = min(left, Engine.sampleRate)
                 try sink.write([Int16](repeating: 0, count: n)); written += n; left -= n
             }
@@ -42,6 +43,14 @@ public final class Synthesizer: @unchecked Sendable {
         // 直前の区間に指定された、次の区間までの間隔。
         var pendingGap: Double?
         for (index, segment) in segments.enumerated() {
+            if let wait = segment.wait {
+                // 待つ時間も長さの指定なので、自然な間は足さない。前の区間に指定された間隔は、そのまま入れる。
+                try silence(pendingGap ?? 0)
+                pendingPause = 0; pendingGap = nil
+                onSegment(index, Double(written) / Double(Engine.sampleRate))
+                try silence(wait)
+                continue
+            }
             let own = segment.settings, base = request.settings
             let pieces = try converter.pieces(segment.text, readings: segment.readings, ranges: segment.ranges)
             for (i, piece) in pieces.enumerated() {

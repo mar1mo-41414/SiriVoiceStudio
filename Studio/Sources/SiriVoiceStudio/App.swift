@@ -69,7 +69,7 @@ struct StudioCommands: Commands {
             Button("保存") { model.save() }.keyboardShortcut("s")
             Button("別名で保存…") { model.save(asNew: true) }.keyboardShortcut("s", modifiers: [.command, .shift])
             Divider()
-            Button("音声を書き出す…") { model.exportShown = true }.keyboardShortcut("e")
+            Button("音声を書き出す…") { model.showExport() }.keyboardShortcut("e")
         }
         CommandGroup(replacing: .undoRedo) {
             Button("取り消す") { undo(false) }.keyboardShortcut("z")
@@ -77,6 +77,7 @@ struct StudioCommands: Commands {
         }
         CommandMenu("文章") {
             Button("文章を追加") { document?.addSegment() }.keyboardShortcut("n", modifiers: [.command, .option])
+            Button("待つ行を追加") { document?.addWait() }.keyboardShortcut("n", modifiers: [.command, .option, .shift])
             Button("文ごとに分ける") { document?.splitIntoSentences() }.disabled(!hasSelection)
             Divider()
             Button("上へ移動") { document?.moveSelected(by: -1) }.keyboardShortcut(.upArrow, modifiers: [.command, .option]).disabled(!hasSelection)
