@@ -33,4 +33,4 @@ curl -s http://127.0.0.1:47820/v1/synthesize -H 'Content-Type: application/json'
 The engine is not a resident service: it exits after 300 idle seconds or on `POST /v1/shutdown`.
 It relies on a private macOS API and may break with any macOS update.
 
-See the [app guide](docs/studio.md) and the [engine specification](docs/engine.md) (both in Japanese).
+See the [user manual](docs/manual.md) and the [engine API guide](docs/api.md) (both in Japanese).

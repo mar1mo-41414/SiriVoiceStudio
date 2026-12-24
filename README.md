@@ -25,7 +25,7 @@ Studio/scripts/build_app.sh
 `Studio/build/SiriVoice Studio.app` ができます。エンジンも中に入るので、このアプリだけで動きます。
 
 台本を文章ごとに編集し、速度・音程・音量・無音・読みを、文章単位でも選んだ文字だけでも変えられます。行と行の間隔も行ごとに決められます。試聴と WAV の書き出しもできます。
-操作は [アプリの使い方と仕様](docs/studio.md) を見てください。
+入れ方から操作までの詳しい説明は、[説明書](docs/manual.md) を見てください。
 
 ## コマンドで使う
 
@@ -60,7 +60,7 @@ curl -s http://127.0.0.1:47820/v1/synthesize -H 'Content-Type: application/json'
 ```
 
 エンジンは常駐しません。300 秒間使われないか、`POST /v1/shutdown` を受け取ると終了します。
-API の詳細は [エンジン仕様](docs/engine.md) を見てください。
+API の詳細と、Python・JavaScript・Swift の例は [エンジン API 説明書](docs/api.md) を見てください。
 
 ## 読み間違いを直す(辞書)
 
@@ -75,10 +75,10 @@ sirivoice dict preview "nasneを買いました。"
 ```
 
 辞書は登録した語だけに効きます。`nasne` を登録しても `nasnebian` の読みは直らないので、別の語として登録してください。
-文章の中の 1 か所だけを直す方法は [エンジン仕様](docs/engine.md#単語を-1-つだけ直す) にあります。
+文章の中の 1 か所だけを直す方法は、[アプリの場合](docs/manual.md#その場所だけ直す) と [API の場合](docs/api.md#8-読みを-1-か所だけ直す-readings) を見てください。
 
 保存先は `~/Library/Application Support/SiriVoiceEngine/dictionaries.json` で、手で編集しても次回の合成から反映されます。
-規則の種類と適用順は [エンジン仕様](docs/engine.md#辞書) にあります。
+規則の種類と適用順は [エンジン API 説明書](docs/api.md#12-辞書) にあります。
 
 ## 注意
 
@@ -87,7 +87,8 @@ sirivoice dict preview "nasneを買いました。"
 
 ## 文書
 
-- [アプリの使い方と仕様](docs/studio.md)
-- [エンジン仕様](docs/engine.md)
+- [説明書](docs/manual.md): 入れ方、アプリとコマンドの使い方、困ったときの対処
+- [エンジン API 説明書](docs/api.md): ほかのプログラムから使う方法
 - [Phase 1 技術調査レポート](docs/phase1-report.md)
 - [作業履歴](HISTORY.md)
+- [AGENTS.md](AGENTS.md): AI が作業するときの指示書
