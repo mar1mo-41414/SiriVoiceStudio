@@ -264,6 +264,28 @@ import Testing
         await h.close()
     }
 
+    @Test func scriptFromTextFile() async throws {
+        let h = try Harness([Segment(text: "前の台本")]), m = h.model, file = h.folder.appendingPathComponent("朝の挨拶.txt")
+        try Data("おはようございます。今日も一日。\n\n次の行\n".utf8).write(to: file)
+        m.newScript()
+        #expect(m.current?.isEmpty == true && m.current?.isDirty == false && m.items.count == 2)
+        m.createScript(fromText: file)
+        let d = try #require(m.current)
+        #expect(d.script.title == "朝の挨拶" && h.texts == ["おはようございます。今日も一日。", "次の行"] && m.items.count == 2, "空の台本は置き換わる")
+        #expect(d.url == nil && d.isDirty && m.isDirty(m.items[0]), "保存するまでは未保存として扱う")
+        let target = h.folder.appendingPathComponent("朝の挨拶.sirivoice")
+        try d.save(to: target)
+        let written = try Script(data: Data(contentsOf: target))
+        #expect(!d.isDirty && written == d.script)
+        #expect(try String(contentsOf: file, encoding: .utf8).hasPrefix("おはよう"), "元のテキストは変えない")
+
+        try Data("\n".utf8).write(to: file)
+        m.createScript(fromText: file)
+        #expect(m.alert?.contains("文章がありません") == true && m.current === d, "作れないときは、開いている台本のまま")
+        m.alert = nil
+        await h.close()
+    }
+
     /// 設定した保存先は、台本と音声で別々に効き、書き出しの画面で別の場所を選んでも変わらない。
     @Test func defaultFolders() async throws {
         let h = try Harness([Segment(text: "文章")]), m = h.model, beside = h.document.url!.deletingLastPathComponent()

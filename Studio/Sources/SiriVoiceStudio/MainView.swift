@@ -105,8 +105,13 @@ struct ScriptEditor: View {
                     ForEach(Array(document.script.segments.enumerated()), id: \.element.id) { i, s in
                         SegmentRow(document: document, segment: s, number: i + 1, isReading: s.id == reading)
                     }
-                    Button("文章を追加", systemImage: "plus") { document.selectedIDs = []; document.addSegment() }
-                        .buttonStyle(.borderless).padding(.vertical, 10).padding(.leading, 58).frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 20) {
+                        Button("文章を追加", systemImage: "plus") { document.selectedIDs = []; document.addSegment() }
+                        if document.isEmpty {
+                            Button("テキストから台本を作成…", systemImage: "doc.plaintext") { model.importText() }.help("テキストファイルの 1 行を 1 つの文章にします(⇧⌘O)")
+                        }
+                    }
+                    .buttonStyle(.borderless).padding(.vertical, 10).padding(.leading, 58).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(12)
             }

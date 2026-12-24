@@ -264,6 +264,26 @@ public struct SpeechRequest: Encodable, Equatable, Sendable {
     public let voice: String, language: String, settings: SpeechSettings, dictionaries: [String]?, segments: [Part], format: String
 }
 
+extension Script {
+    /// テキストの 1 行を 1 つの文章にした台本を作る。空の行はとばし、行の前後の空白は除く。設定はすべて標準のまま。
+    public init(title: String, text: String) throws {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard !lines.isEmpty else { throw StudioError("文章がありません") }
+        self.init(title: title, segments: lines.map { Segment(text: $0) })
+    }
+    /// テキストファイルを読む。UTF-8、UTF-16(BOM 付き)、Shift JIS に対応する。
+    public init(textFile url: URL) throws {
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch { throw StudioError("ファイルを読めません") }
+        let isUTF16 = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
+        guard var text = isUTF16 ? String(data: data, encoding: .utf16) : String(data: data, encoding: .utf8) ?? String(data: data, encoding: .shiftJIS) else {
+            throw StudioError("文字コードを判別できません。UTF-8 で保存し直してください")
+        }
+        if text.unicodeScalars.first == "\u{FEFF}" { text.unicodeScalars.removeFirst() }
+        try self.init(title: url.deletingPathExtension().lastPathComponent, text: text)
+    }
+}
+
 public enum SentenceSplitter {
     /// 改行と文末記号で文に分ける。閉じかっこは前の文に含める。
     public static func split(_ text: String) -> [String] {

@@ -26,7 +26,8 @@ import StudioCore
         if let first = script.segments.first { selectedIDs = [first.id] }
     }
 
-    var isDirty: Bool { script != saved }
+    /// まだファイルが無い台本は、テキストから作った直後でも未保存として扱う。
+    var isDirty: Bool { url == nil ? !isEmpty : script != saved }
     /// 新規作成したまま何も書いていない台本。黙って閉じてよい。
     var isEmpty: Bool { url == nil && script.segments.allSatisfy(\.isBlank) }
     var canUndo: Bool { history.canUndo }

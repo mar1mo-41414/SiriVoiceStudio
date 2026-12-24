@@ -63,7 +63,7 @@ struct StudioCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("新規台本") { model.newScript() }.keyboardShortcut("n")
             Button("開く…") { model.showOpenPanel() }.keyboardShortcut("o")
-            Button("テキストから台本を作成…") { model.importText() }
+            Button("テキストから台本を作成…") { model.importText() }.keyboardShortcut("o", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .saveItem) {
             Button("保存") { model.save() }.keyboardShortcut("s")

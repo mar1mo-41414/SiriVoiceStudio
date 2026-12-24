@@ -101,14 +101,12 @@ import UniformTypeIdentifiers
     }
     func importText() {
         let p = NSOpenPanel()
-        p.allowedContentTypes = [.plainText]; p.message = "テキストファイルを文ごとに分けて、新しい台本を作ります"
-        guard p.runModal() == .OK, let url = p.url else { return }
-        var encoding = String.Encoding.utf8
-        guard let text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, usedEncoding: &encoding)) ?? (try? String(contentsOf: url, encoding: .shiftJIS)) else {
-            alert = "「\(url.lastPathComponent)」の文字コードを判別できません"; return
-        }
-        let sentences = SentenceSplitter.split(text)
-        add(Script(title: url.deletingPathExtension().lastPathComponent, segments: sentences.isEmpty ? [Segment()] : sentences.map { Segment(text: $0) }), url: nil)
+        p.allowedContentTypes = [.plainText]; p.prompt = "作成"
+        p.message = "テキストファイルの 1 行を 1 つの文章にして、新しい台本を作ります。空の行はとばします。"
+        if p.runModal() == .OK, let url = p.url { createScript(fromText: url) }
+    }
+    func createScript(fromText url: URL) {
+        do { add(try Script(textFile: url), url: nil) } catch { alert = "「\(url.lastPathComponent)」から台本を作れません: \(error.localizedDescription)" }
     }
 
     @discardableResult func save(_ document: Document? = nil, asNew: Bool = false) -> Bool {

@@ -162,6 +162,29 @@ private func R(_ a: Int, _ n: Int) -> NSRange { NSRange(location: a, length: n) 
         #expect(SentenceSplitter.split("「はい。」と言った。次。") == ["「はい。」と言った。", "次。"])
         #expect(SentenceSplitter.split("値は3.14です") == ["値は3.14です"] && SentenceSplitter.split(" \n").isEmpty)
     }
+    @Test func textLinesBecomeSegments() throws {
+        let s = try Script(title: "題", text: "一行目。続きも同じ行。\r\n\r\n  \u{3000}字下げ「はい。」\t\n \u{3000}\n句点なし\r最後")
+        #expect(s.segments.map(\.text) == ["一行目。続きも同じ行。", "字下げ「はい。」", "句点なし", "最後"])
+        #expect(Set(s.segments.map(\.id)).count == 4 && s.segments.allSatisfy { $0.enabled && $0.settings.isEmpty && $0.ranges.isEmpty && $0.readings.isEmpty })
+        #expect(s.title == "題" && s.voice == "sakura" && s.settings.isEmpty && s.dictionaries == nil, "設定は標準のまま")
+        #expect(try Script(data: s.data()) == s)
+        #expect(throws: StudioError("文章がありません")) { try Script(title: "題", text: " \n\n") }
+    }
+    @Test func textFileEncodings() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("studio-text-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("台本 1.txt"), text = "髙橋さん、①です。\n二行目", bom = Data([0xEF, 0xBB, 0xBF])
+        func write(_ d: Data?) throws -> Script { try #require(d).write(to: url); return try Script(textFile: url) }
+        for d in [Data(text.utf8), bom + Data(text.utf8), text.data(using: .utf16), text.data(using: .shiftJIS)] {
+            let s = try write(d)
+            #expect(s.segments.map(\.text) == ["髙橋さん、①です。", "二行目"] && s.title == "台本 1")
+        }
+        #expect(throws: StudioError.self) { try write(Data()) }
+        #expect(throws: StudioError.self) { try write(bom) }
+        #expect(throws: StudioError.self) { try write(Data([0x81, 0xFF, 0xFD, 0xFF])) }
+        #expect(throws: StudioError("ファイルを読めません")) { try Script(textFile: folder.appendingPathComponent("無い.txt")) }
+    }
     @Test func history() {
         var h = History<Int>(); let t = Date()
         h.record(0, key: "a", at: t); h.record(1, key: "a", at: t + 1); h.record(2, key: "b", at: t + 1)
