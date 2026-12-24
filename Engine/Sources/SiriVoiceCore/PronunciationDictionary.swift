@@ -68,22 +68,33 @@ public struct DictionaryFile: Codable, Equatable, Sendable {
     public init() {}
 }
 
+/// 辞書と読みの指定を適用した結果。
 public struct Conversion: Codable, Equatable, Sendable {
-    public struct Replacement: Codable, Equatable, Sendable {
-        /// 元の文章での位置(UTF-16 単位)。
+    public enum Source: String, Codable, Sendable {
+        /// 文章のその箇所だけに付けた読み。
+        case manual
+        case dictionary
+        /// 何も適用されていない。読み方は Siri に任せる。
+        case none
+    }
+    /// 読みを個別に直せる単位。`location` `length` `original` は、そのまま `Reading` の指定に使える。
+    public struct Word: Codable, Equatable, Sendable {
         public let location: Int
         public let length: Int
         public let original: String
-        public let replacement: String
-        public let dictionary: String
-        public let rule: String
+        public let reading: String
+        public let source: Source
+        public var dictionary: String?
+        public var rule: String?
     }
     public let original: String
     public let converted: String
-    public let replacements: [Replacement]
+    /// 句読点と空白を除く、文章中のすべての単語。
+    public let words: [Word]
 }
 
 /// 適用の順序:
+/// 0. 箇所ごとの読み(Reading)を最優先で確定する。その範囲に重なる辞書の一致は使わない。
 /// 1. すべての規則を「元の文章」に対して照合する(置換の結果を、別の規則が再び置換することはない)。
 /// 2. 一致した範囲が重なったら、優先度(priority)が高い → 一致が長い → 辞書の並び順 → 規則の並び順、で 1 つだけ採用する。
 public struct TextConverter: Sendable {
@@ -104,7 +115,56 @@ public struct TextConverter: Sendable {
         rules = list
     }
 
-    public func convert(_ text: String) throws -> Conversion {
+    private struct Replacement { let range: NSRange, text: String, rule: Rule? }
+
+    /// 読み上げる文字列だけを求める。
+    public func convert(_ text: String, readings: [Reading] = []) throws -> String {
+        Self.apply(try replacements(text, readings), to: text as NSString)
+    }
+
+    /// 編集画面での確認と修正のために、単語ごとの内訳も求める。
+    public func preview(_ text: String, readings: [Reading] = []) throws -> Conversion {
+        let source = text as NSString, accepted = try replacements(text, readings)
+        var words: [Conversion.Word] = [], position = 0
+        func plain(until end: Int) {
+            for r in Self.wordRanges(in: source, NSRange(location: position, length: end - position)) {
+                let s = source.substring(with: r)
+                words.append(.init(location: r.location, length: r.length, original: s, reading: s, source: .none))
+            }
+        }
+        for r in accepted {
+            plain(until: r.range.location)
+            words.append(.init(location: r.range.location, length: r.range.length, original: source.substring(with: r.range), reading: r.text,
+                               source: r.rule == nil ? .manual : .dictionary, dictionary: r.rule?.dictionary, rule: r.rule?.rule.from))
+            position = NSMaxRange(r.range)
+        }
+        plain(until: source.length)
+        return Conversion(original: text, converted: Self.apply(accepted, to: source), words: words)
+    }
+
+    private static func apply(_ list: [Replacement], to source: NSString) -> String {
+        var output = "", position = 0
+        for r in list {
+            output += source.substring(with: NSRange(location: position, length: r.range.location - position)) + r.text
+            position = NSMaxRange(r.range)
+        }
+        return output + source.substring(from: position)
+    }
+
+    private static func wordRanges(in source: NSString, _ range: NSRange) -> [NSRange] {
+        guard range.length > 0, let tokenizer = CFStringTokenizerCreate(nil, source, CFRange(location: range.location, length: range.length),
+                                                                        kCFStringTokenizerUnitWord, Locale(identifier: "ja_JP") as CFLocale) else { return [] }
+        var result: [NSRange] = []
+        while CFStringTokenizerAdvanceToNextToken(tokenizer) != [] {
+            let r = CFStringTokenizerGetCurrentTokenRange(tokenizer)
+            result.append(NSRange(location: r.location, length: r.length))
+        }
+        return result
+    }
+
+    /// 採用する置き換えを、位置の順に返す。
+    private func replacements(_ text: String, _ readings: [Reading]) throws -> [Replacement] {
+        let manual = try Reading.validated(readings, in: text)
         struct Candidate { let range: NSRange, replacement: String, rule: Rule }
         let source = text as NSString
         var candidates: [Candidate] = []
@@ -140,24 +200,18 @@ public struct TextConverter: Sendable {
             if $0.rule.order != $1.rule.order { return $0.rule.order < $1.rule.order }
             return $0.range.location < $1.range.location
         }
-        var used = IndexSet(), accepted: [Candidate] = []
+        var used = IndexSet(), accepted: [Replacement] = []
+        for r in manual {
+            used.insert(integersIn: r.location..<(r.location + r.length))
+            accepted.append(Replacement(range: NSRange(location: r.location, length: r.length), text: r.reading, rule: nil))
+        }
         for c in candidates {
             let range = c.range.location..<NSMaxRange(c.range)
             guard !used.intersects(integersIn: range) else { continue }
             used.insert(integersIn: range)
-            accepted.append(c)
+            accepted.append(Replacement(range: c.range, text: c.replacement, rule: c.rule))
         }
-        accepted.sort { $0.range.location < $1.range.location }
-        var output = "", position = 0
-        for c in accepted {
-            output += source.substring(with: NSRange(location: position, length: c.range.location - position)) + c.replacement
-            position = NSMaxRange(c.range)
-        }
-        output += source.substring(from: position)
-        return Conversion(original: text, converted: output, replacements: accepted.map {
-            .init(location: $0.range.location, length: $0.range.length, original: source.substring(with: $0.range),
-                  replacement: $0.replacement, dictionary: $0.rule.dictionary, rule: $0.rule.rule.from)
-        })
+        return accepted.sorted { $0.range.location < $1.range.location }
     }
 
     private enum Script { case latin, kanji, katakana, hiragana, other }

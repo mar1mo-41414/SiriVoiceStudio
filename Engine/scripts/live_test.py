@@ -82,7 +82,8 @@ def test_dictionary():
         d = {"id": "names", "rules": [{"from": "nasne", "to": "ナスネ"}, {"from": "XG", "to": "エックスジー", "caseSensitive": True}]}
         assert s.call("POST", "/v1/dictionary", d)[0] == 200
         st, p, _ = s.call("POST", "/v1/dictionary/preview", {"text": "nasneとXGとxg"})
-        assert st == 200 and p["converted"] == "ナスネとエックスジーとxg" and p["original"] == "nasneとXGとxg" and len(p["replacements"]) == 2, p
+        assert st == 200 and p["converted"] == "ナスネとエックスジーとxg" and p["original"] == "nasneとXGとxg", p
+        assert [w["original"] for w in p["words"] if w["source"] == "dictionary"] == ["nasne", "XG"], p
         assert s.call("POST", "/v1/dictionary/preview", {"text": "XG", "dictionaries": []})[1]["converted"] == "XG"
         f = Path(s.dir.name) / "dictionaries.json"
         f.write_text(f.read_text().replace("ナスネ", "なすね"))
@@ -90,6 +91,23 @@ def test_dictionary():
         assert s.call("GET", "/v1/dictionary")[1]["dictionaries"][0]["id"] == "names"
         assert s.call("POST", "/v1/dictionary", {"id": "bad", "rules": [{"from": "(", "to": "", "match": "regex"}]})[0] == 400
         assert s.call("DELETE", "/v1/dictionary/names")[0] == 200 and s.call("DELETE", "/v1/dictionary/names")[0] == 404
+
+def test_readings():
+    """単語の一覧を取得し、1 語だけ読みを直して合成する。編集画面が行う操作と同じ流れ。"""
+    with Server() as s:
+        s.call("POST", "/v1/dictionary", {"id": "names", "rules": [{"from": "nasne", "to": "ナスネ"}]})
+        text = "nasneをnasnebianにします。"
+        words = s.call("POST", "/v1/dictionary/preview", {"text": text})[1]["words"]
+        w = next(w for w in words if w["original"] == "nasnebian"); assert w["source"] == "none", w
+        fix = {k: w[k] for k in ("location", "length", "original")} | {"reading": "ナスネビアン"}
+        p = s.call("POST", "/v1/dictionary/preview", {"text": text, "readings": [fix]})[1]
+        assert p["converted"] == "ナスネをナスネビアンにします。" and [x["source"] for x in p["words"]][:3] == ["dictionary", "none", "manual"], p
+        fixed, _ = s.synth(segments=[{"text": text, "readings": [fix]}])
+        same, _ = s.synth(text=p["converted"], dictionaries=[])
+        assert abs(len(fixed) - len(same)) < 2400, "確認した読みどおりに合成される"
+        for path in ("/v1/synthesize", "/v1/play"):
+            status, body, _ = s.call("POST", path, {"segments": [{"text": "先頭に追加した" + text, "readings": [fix]}]})
+            assert status == 400 and "ずれて" in body["error"]["message"], body
 
 def test_errors_and_access():
     with Server() as s:

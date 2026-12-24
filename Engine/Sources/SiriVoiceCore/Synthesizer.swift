@@ -41,7 +41,7 @@ public final class Synthesizer: @unchecked Sendable {
             let own = segment.settings, base = request.settings
             let rate = own.rate ?? base.rate ?? 1, pitch = own.pitch ?? base.pitch ?? 1, volume = own.volume ?? base.volume ?? 1
             let pre = own.preSilence ?? base.preSilence, post = own.postSilence ?? base.postSilence
-            let converted = try converter.convert(segment.text).converted
+            let converted = try converter.convert(segment.text, readings: segment.readings)
             // 無音の長さが明示されていれば、自然な間は足さない。
             try silence(pre ?? pendingPause)
             pendingPause = 0

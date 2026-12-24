@@ -94,16 +94,66 @@ public struct SpeechSettings: Codable, Equatable, Sendable {
     }
 }
 
+/// 文章の 1 か所だけに付ける読み。辞書より優先し、この結果が辞書で置き換わることはない。
+public struct Reading: Codable, Equatable, Sendable {
+    /// 元の文章での位置(UTF-16 単位)。
+    public var location: Int
+    public var length: Int
+    /// 読み上げる文字列。元と同じ文字列なら「辞書を適用しない」、空なら「読まない」という意味になる。
+    public var reading: String
+    /// 指定した位置にあるはずの文字列。文章の編集で位置がずれたことに気づくための確認用。
+    public var original: String?
+    enum CodingKeys: String, CodingKey, CaseIterable { case location, length, reading, original }
+
+    public init(location: Int, length: Int, reading: String, original: String? = nil) {
+        self.location = location; self.length = length; self.reading = reading; self.original = original
+    }
+    public init(from decoder: Decoder) throws {
+        try rejectUnknownKeys(decoder, CodingKeys.self)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        location = try c.decode(Int.self, forKey: .location)
+        length = try c.decode(Int.self, forKey: .length)
+        reading = try c.decode(String.self, forKey: .reading)
+        original = try c.decodeIfPresent(String.self, forKey: .original)
+    }
+
+    /// 位置の順に並べて返す。範囲の誤りや重なりはエラーにする。
+    static func validated(_ list: [Reading], in text: String) throws -> [Reading] {
+        let source = text as NSString, sorted = list.sorted { $0.location < $1.location }
+        var end = 0
+        for r in sorted {
+            guard r.location >= 0, r.length > 0, r.location <= source.length, r.length <= source.length - r.location else {
+                throw EngineError(.invalidRequest, "読みの位置が文章の範囲外です(location \(r.location)、length \(r.length))")
+            }
+            let range = NSRange(location: r.location, length: r.length)
+            guard r.location >= end else { throw EngineError(.invalidRequest, "読みの範囲が重なっています(location \(r.location))") }
+            guard source.rangeOfComposedCharacterSequences(for: range) == range else {
+                throw EngineError(.invalidRequest, "読みの範囲が文字の途中で切れています(location \(r.location))")
+            }
+            let actual = source.substring(with: range)
+            if let expected = r.original, expected != actual {
+                throw EngineError(.invalidRequest, "読みの位置がずれています(location \(r.location): 「\(expected)」のはずが「\(actual)」)")
+            }
+            end = NSMaxRange(range)
+        }
+        return sorted
+    }
+}
+
 public struct SpeechSegment: Codable, Equatable, Sendable {
     public var text: String
     public var settings: SpeechSettings
-    enum CodingKeys: String, CodingKey, CaseIterable { case text, settings }
-    public init(text: String, settings: SpeechSettings = .init()) { self.text = text; self.settings = settings }
+    public var readings: [Reading]
+    enum CodingKeys: String, CodingKey, CaseIterable { case text, settings, readings }
+    public init(text: String, settings: SpeechSettings = .init(), readings: [Reading] = []) {
+        self.text = text; self.settings = settings; self.readings = readings
+    }
     public init(from decoder: Decoder) throws {
         try rejectUnknownKeys(decoder, CodingKeys.self)
         let c = try decoder.container(keyedBy: CodingKeys.self)
         text = try c.decode(String.self, forKey: .text)
         settings = try c.decodeIfPresent(SpeechSettings.self, forKey: .settings) ?? .init()
+        readings = try c.decodeIfPresent([Reading].self, forKey: .readings) ?? []
     }
 }
 
@@ -145,7 +195,7 @@ public struct SpeechRequest: Codable, Equatable, Sendable {
         case (nil, let s?): list = s
         default: throw EngineError(.invalidRequest, "text と segments のどちらか一方を指定してください")
         }
-        for s in list { try s.settings.validate() }
+        for s in list { try s.settings.validate(); _ = try Reading.validated(s.readings, in: s.text) }
         guard list.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             throw EngineError(.nothingToSpeak, "テキストが空です")
         }

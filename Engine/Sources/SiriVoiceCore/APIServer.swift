@@ -71,7 +71,7 @@ public final class APIServer: @unchecked Sendable {
                                }],
             "/v1/dictionary/preview": ["POST": {
                 let p = try self.body(PreviewRequest.self, r)
-                try c.json(try self.synthesizer.dictionaries.converter(ids: p.dictionaries).convert(p.text))
+                try c.json(try self.synthesizer.dictionaries.converter(ids: p.dictionaries).preview(p.text, readings: p.readings))
             }],
             "/v1/shutdown": ["POST": {
                 struct B: Encodable { let state = "stopping" }
@@ -95,13 +95,14 @@ public final class APIServer: @unchecked Sendable {
         return try decodeJSON(type, from: r.body)
     }
     private struct PreviewRequest: Decodable {
-        let text: String, dictionaries: [String]?
-        enum CodingKeys: String, CodingKey, CaseIterable { case text, dictionaries }
+        let text: String, dictionaries: [String]?, readings: [Reading]
+        enum CodingKeys: String, CodingKey, CaseIterable { case text, dictionaries, readings }
         init(from decoder: Decoder) throws {
             try rejectUnknownKeys(decoder, CodingKeys.self)
             let c = try decoder.container(keyedBy: CodingKeys.self)
             text = try c.decode(String.self, forKey: .text)
             dictionaries = try c.decodeIfPresent([String].self, forKey: .dictionaries)
+            readings = try c.decodeIfPresent([Reading].self, forKey: .readings) ?? []
         }
     }
 

@@ -31,7 +31,7 @@ sirivoice serve --port 47820 --idle-timeout 300
 | `GET /v1/dictionary` | 辞書をすべて取得 |
 | `POST /v1/dictionary` | 辞書を 1 つ登録(同じ `id` は置き換え) |
 | `DELETE /v1/dictionary/{id}` | 辞書を削除 |
-| `POST /v1/dictionary/preview` | `{"text":"…"}` に辞書を適用した結果 |
+| `POST /v1/dictionary/preview` | 辞書と読みの指定を適用した結果と、単語の一覧 |
 | `POST /v1/shutdown` | エンジンを終了 |
 
 ### 合成と再生の要求
@@ -60,6 +60,7 @@ sirivoice serve --port 47820 --idle-timeout 300
 | `preSilence` `postSilence` 前後の無音(秒) | 0〜60 | 自然な間 | 無音を挿入 |
 
 - 無音を省略すると、句点などで終わる区間のあとに Siri と同じ長さの間(約 0.28 秒、速度に比例)が入ります。どちらかの無音を指定した箇所では、その値だけを使います。文の途中で終わる区間のあとには間を入れません。
+- 区間の `readings`: その箇所だけの読み。[単語を 1 つだけ直す](#単語を-1-つだけ直す)を参照。
 - `dictionaries`: 省略 = 有効な辞書すべて、`[]` = 使わない、`["id"]` = 指定した辞書だけ(無効にした辞書も使える)。
 - `format`: `wav` は完成後にまとめて返します。`pcm`(48kHz / 16bit / モノラル、リトルエンディアン)は合成できた分から順に届きます。
 - WAV の応答ヘッダー: `X-SiriVoice-Duration`(秒)、`X-SiriVoice-Voice`、`X-SiriVoice-Clipped-Samples`(音量の上げすぎで歪んだサンプル数)。
@@ -109,10 +110,38 @@ sirivoice serve --port 47820 --idle-timeout 300
 
 適用の順序:
 
+0. 箇所ごとの読み(`readings`)を最優先で確定する。その範囲に重なる辞書の一致は使わない。
 1. すべての規則を**元の文章**と照合する。置き換えた結果が、別の規則で再び置き換わることはない。
 2. 一致した範囲が重なったら、`priority` が大きい → 一致が長い → 辞書の並び順 → 規則の並び順、で 1 つだけ採用する。
 
-元の文章は変更しません。確認用の API は、変換結果と、どの規則がどこ(UTF-16 単位の位置)に効いたかを返します。
+元の文章は変更しません。
+
+### 単語を 1 つだけ直す
+
+辞書とは別に、文章の中の 1 か所だけに読みを付けられます。辞書より優先され、その結果が辞書で置き換わることもありません。
+
+1. `POST /v1/dictionary/preview` に `{"text":"nasneをnasnebianにします。"}` を送ると、`words` に単語の一覧が返ります(抜粋)。
+
+```json
+{"location": 6, "length": 9, "original": "nasnebian", "reading": "nasnebian", "source": "none"}
+```
+
+2. 直したい単語の `location` `length` `original` をそのまま使い、`reading` を書き換えて合成します。
+
+```json
+{"segments": [{
+  "text": "nasneをnasnebianにします。",
+  "readings": [{"location": 6, "length": 9, "original": "nasnebian", "reading": "ナスネビアン"}]
+}]}
+```
+
+- `source` は、`manual`(箇所ごとの読み)、`dictionary`(辞書。`dictionary` と `rule` に適用元が入る)、`none`(Siri 任せ)のどれかです。`none` の `reading` は元の文字列で、Siri の実際の読み方ではありません。
+- `reading` を元と同じ文字列にすると、その箇所だけ辞書を適用しません。空にすると、その箇所を読みません。
+- 範囲は単語の一覧と違っていてもかまいません。複数の単語をまとめても、単語の一部だけでも指定できます。
+- 位置は UTF-16 単位で、区間の `text` の先頭から数えます。`original` は省略できますが、付けておくと、文章の編集で位置がずれたときに違う単語を読み替えず、エラーになります。
+- 確認用の API にも `readings` を渡せます。
+
+同じ単語を何度も使うなら、辞書に `nasnebian` → `ナスネビアン` を登録してください。`nasne` の規則があっても、長く一致するほうが優先されます(`priority` が同じ場合)。
 
 ## 内部構成
 

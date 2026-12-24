@@ -24,7 +24,7 @@ synth のオプション:
   --volume 0〜4         音量          --pre / --post 秒  前後の無音
   -o ファイル           WAV に保存(-o - で生 PCM を標準出力へ)
   --play                再生する(-o が無いときは指定しなくても再生)
-  --request ファイル|-  区間ごとの設定などを含む JSON で要求を渡す
+  --request ファイル|-  区間ごとの設定や、箇所ごとの読みを含む JSON で要求を渡す
   --dict id             使う辞書を限定(複数可)   --no-dict   辞書を使わない
   --json                結果を JSON で標準出力へ
 
@@ -137,7 +137,7 @@ func dict() throws {
             let a = args.removeFirst()
             if a == "--dict" { ids = (ids ?? []) + [value(a)] } else if a == "--" { words += args; args = [] } else if a.hasPrefix("-") { unknown(a) } else { words.append(a) }
         }
-        try printJSON(store.converter(ids: ids).convert(text(words)))
+        try printJSON(store.converter(ids: ids).preview(text(words)))
     default: fail("不明な操作です: dict \(action)", code: 2)
     }
 }

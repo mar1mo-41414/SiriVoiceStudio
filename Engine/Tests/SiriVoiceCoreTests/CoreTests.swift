@@ -3,7 +3,7 @@ import Testing
 @testable import SiriVoiceCore
 
 private func convert(_ text: String, _ rules: [DictionaryRule]) throws -> String {
-    try TextConverter([PronunciationDictionary(id: "t", rules: rules)]).convert(text).converted
+    try TextConverter([PronunciationDictionary(id: "t", rules: rules)]).convert(text)
 }
 
 @Suite struct DictionaryTests {
@@ -40,16 +40,48 @@ private func convert(_ text: String, _ rules: [DictionaryRule]) throws -> String
         #expect(try convert("API", [DictionaryRule(from: "API", to: "x", enabled: false)]) == "API")
         let store = temporaryStore()
         try store.upsert(PronunciationDictionary(id: "off", enabled: false, rules: [DictionaryRule(from: "API", to: "x")]))
-        #expect(try store.converter(ids: nil).convert("API").converted == "API")
-        #expect(try store.converter(ids: ["off"]).convert("API").converted == "x")
-        #expect(try store.converter(ids: []).convert("API").converted == "API")
+        #expect(try store.converter(ids: nil).convert("API") == "API")
+        #expect(try store.converter(ids: ["off"]).convert("API") == "x")
+        #expect(try store.converter(ids: []).convert("API") == "API")
         #expect(throws: EngineError.self) { try store.converter(ids: ["none"]) }
     }
-    @Test func reportsOriginalPositions() throws {
-        let r = try TextConverter([PronunciationDictionary(id: "d", rules: [DictionaryRule(from: "XG", to: "エックスジー")])]).convert("😀XGとXG")
-        #expect(r.original == "😀XGとXG")
-        #expect(r.replacements.map(\.location) == [2, 5])
-        #expect(r.replacements.allSatisfy { $0.original == "XG" && $0.dictionary == "d" })
+    @Test func previewListsEveryWord() throws {
+        let c = try TextConverter([PronunciationDictionary(id: "d", rules: [DictionaryRule(from: "XG", to: "エックスジー")])])
+        let r = try c.preview("😀XGと、nasnebianです。")
+        #expect(r.original == "😀XGと、nasnebianです。" && r.converted == "😀エックスジーと、nasnebianです。")
+        let source = r.original as NSString
+        #expect(r.words.allSatisfy { source.substring(with: NSRange(location: $0.location, length: $0.length)) == $0.original })
+        let xg = try #require(r.words.first { $0.original == "XG" })
+        #expect(xg.location == 2 && xg.reading == "エックスジー" && xg.source == .dictionary && xg.dictionary == "d" && xg.rule == "XG")
+        #expect(r.words.contains { $0.original == "nasnebian" && $0.source == .none && $0.reading == "nasnebian" })
+        #expect(!r.words.contains { "、。".contains($0.original) })
+        #expect(try c.preview("").words.isEmpty)
+    }
+    @Test func readingFixesOnlyThatPlace() throws {
+        let c = try TextConverter([PronunciationDictionary(id: "d", rules: [DictionaryRule(from: "nasne", to: "ナスネ", match: .partial)])])
+        let text = "nasneをnasnebianにします。nasnebianです。"
+        #expect(try c.convert(text) == "ナスネをナスネbianにします。ナスネbianです。")
+        let fix = Reading(location: 6, length: 9, reading: "ナスネビアン", original: "nasnebian")
+        #expect(try c.convert(text, readings: [fix]) == "ナスネをナスネビアンにします。ナスネbianです。")
+        let word = try #require(try c.preview(text, readings: [fix]).words.first { $0.location == 6 })
+        #expect(word.source == .manual && word.reading == "ナスネビアン" && word.dictionary == nil)
+        // 指定した読みは、辞書で再び置き換わらない。同じ文字列なら辞書を外す指定、空なら読まない指定になる。
+        #expect(try c.convert(text, readings: [Reading(location: 0, length: 5, reading: "nasne")]).hasPrefix("nasneを"))
+        #expect(try c.convert(text, readings: [Reading(location: 0, length: 6, reading: "")]).hasPrefix("ナスネbian"))
+    }
+    @Test func previewWordsCanBeSentBack() throws {
+        let c = try TextConverter([]), text = "foobarとnasnebianを東京で使う。"
+        let fixes = try c.preview(text).words.filter { ["foobar", "nasnebian"].contains($0.original) }
+            .map { Reading(location: $0.location, length: $0.length, reading: "<\($0.original)>", original: $0.original) }
+        #expect(try c.convert(text, readings: fixes.reversed()) == "<foobar>と<nasnebian>を東京で使う。")
+    }
+    @Test(arguments: [
+        [Reading(location: -1, length: 1, reading: "x")], [Reading(location: 0, length: 0, reading: "x")], [Reading(location: 3, length: 9, reading: "x")],
+        [Reading(location: Int.max, length: Int.max, reading: "x")], [Reading(location: 0, length: 1, reading: "x")],
+        [Reading(location: 2, length: 2, reading: "x"), Reading(location: 3, length: 1, reading: "y")], [Reading(location: 2, length: 1, reading: "x", original: "ず")],
+    ]) func invalidReadingsAreRejected(readings: [Reading]) throws {
+        #expect(throws: EngineError.self) { try TextConverter([]).convert("😀あいう", readings: readings) }
+        #expect(throws: EngineError.self) { try SpeechRequest(segments: [SpeechSegment(text: "😀あいう", readings: readings)]).resolvedSegments() }
     }
     @Test func slowRegexIsStopped() throws {
         #expect(throws: EngineError.self) { try convert(String(repeating: "a", count: 40) + "!", [DictionaryRule(from: "(a+)+$", to: "", match: .regex)]) }

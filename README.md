@@ -65,6 +65,9 @@ echo '{"id":"names","rules":[{"from":"nasne","to":"ナスネ"}]}' | sirivoice di
 sirivoice dict preview "nasneを買いました。"
 ```
 
+辞書は登録した語だけに効きます。`nasne` を登録しても `nasnebian` の読みは直らないので、別の語として登録してください。
+文章の中の 1 か所だけを直す方法は [エンジン仕様](docs/engine.md#単語を-1-つだけ直す) にあります。
+
 保存先は `~/Library/Application Support/SiriVoiceEngine/dictionaries.json` で、手で編集しても次回の合成から反映されます。
 規則の種類と適用順は [エンジン仕様](docs/engine.md#辞書) にあります。
 
