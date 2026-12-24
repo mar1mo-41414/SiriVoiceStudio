@@ -156,7 +156,7 @@ import Testing
         await h.spin(0.3); expectTidy(h, "開いた直後")
         h.document.select(h.document.script.segments[0].id, extend: false, toggle: false)
         h.document.setValue(\.rate, 1.1); await h.spin(0.3); expectTidy(h, "速度を変えた")
-        for p in [\SpeechSettings.pitch, \.volume, \.preSilence, \.postSilence] { h.document.setValue(p, 1.2) }
+        for p in [\SpeechSettings.pitch, \.volume, \.preSilence, \.postSilence, \.gapAfter] { h.document.setValue(p, 1.2) }
         await h.spin(0.3); expectTidy(h, "全部の設定を付けた")
         h.document.setValue(\.rate, nil); h.document.undo(); await h.spin(0.3); expectTidy(h, "取り消した")
         _ = await h.focus(h.texts[1], 2, 5); h.document.setValue(\.rate, 0.7); await h.spin(0.3); expectTidy(h, "一部分だけ変えた")
@@ -226,6 +226,25 @@ import Testing
         #expect(await h.wait { h.model.playback?.status.state == "paused" })
         h.model.stop()
         #expect(await h.wait { h.model.playback == nil })
+        await h.close()
+    }
+
+    /// 行間は複数の文章にまとめて付けられ、確かめるときは次に読む文章まで続けて再生する。
+    @Test func gapBetweenLines() async throws {
+        let h = try Harness(["一つ目です。", "二つ目です。", "読まない。", "四つ目です。"].map { Segment(text: $0, enabled: $0 != "読まない。") }, inspector: true)
+        let ids = h.document.script.segments.map(\.id), gap = SettingItem.gap.path
+        h.document.selectedIDs = [ids[0], ids[1]]
+        h.document.setValue(gap, 0.8); await h.spin()
+        #expect(h.document.script.segments.map(\.settings.gapAfter) == [0.8, 0.8, nil, nil] && h.document.script.segments[0].settings.summary == "次の行までの間隔 0.8秒")
+        #expect(h.document.value(gap).value == 0.8 && h.document.inherited(gap) == nil)
+        h.document.edit { $0.settings.gapAfter = 0.3 }; #expect(h.document.inherited(gap) == 0.3)
+        h.document.selectedIDs = [ids[1]]; h.model.playWithNext()
+        #expect(await h.wait { h.model.playback?.ids == [ids[1], ids[3]] && h.model.playback?.status.state == "finished" })
+        h.document.selectedIDs = [ids[3]]; h.model.playWithNext()
+        #expect(await h.wait { h.model.playback?.ids == [ids[3]] && h.model.playback?.status.state == "finished" }, "最後の文章では、その文章だけ")
+        h.model.playAll()
+        #expect(await h.wait { h.model.playback?.ids == [ids[0], ids[1], ids[3]] && h.model.playback?.status.state == "finished" })
+        #expect(h.model.alert == nil)
         await h.close()
     }
 

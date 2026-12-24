@@ -43,6 +43,14 @@ private struct SelectionSettings: View {
                     Toggle("変更したらすぐ試聴", isOn: $model.autoPreview)
                 }
             }
+            if case .segments = target {
+                let v = document.value(SettingItem.gap.path)
+                Section {
+                    SettingRow(item: .gap, value: v.value, mixed: v.mixed, inherited: document.inherited(SettingItem.gap.path)) { document.setValue(SettingItem.gap.path, $0) } finished: {
+                        if model.autoPreview { model.playWithNext() }
+                    }
+                } header: { Text("行間") } footer: { Text(gapNote).font(.caption).foregroundStyle(.secondary) }
+            }
             if let id = wordsID, let s = document.segment(id), !s.isBlank { ReadingSection(document: document, segment: s, selection: rangeIn(id)) }
         }
         .formStyle(.grouped)
@@ -86,6 +94,8 @@ private struct SettingRow: View {
         }
     }
 }
+
+private let gapNote = "続けて再生するときと、1 つにつないで書き出すときに、前後の無音に加えて入ります。"
 
 // MARK: 読み
 
@@ -227,6 +237,9 @@ private struct ScriptSettings: View {
                     SettingRow(item: item, value: script.settings[keyPath: item.path], mixed: false, inherited: nil) { v in document.edit("script-\(item.name)") { $0.settings[keyPath: item.path] = v } }
                 }
             } header: { Text("標準の設定") } footer: { Text("文章や文字に指定が無いときに使われます。").font(.caption).foregroundStyle(.secondary) }
+            Section {
+                SettingRow(item: .gap, value: script.settings.gapAfter, mixed: false, inherited: nil) { v in document.edit("script-gap") { $0.settings.gapAfter = v } }
+            } header: { Text("標準の行間") } footer: { Text(gapNote).font(.caption).foregroundStyle(.secondary) }
             Section("使う辞書") {
                 Toggle("有効な辞書をすべて使う", isOn: Binding(get: { script.dictionaries == nil }, set: { all in document.edit { $0.dictionaries = all ? nil : model.dictionaries.filter(\.enabled).map(\.id) } }))
                 if let used = script.dictionaries {

@@ -31,7 +31,7 @@ extension Segment {
         guard parts.count > 1 else { return [self] }
         for i in parts.indices {
             if i > 0 { parts[i].settings.preSilence = nil }
-            if i < parts.count - 1 { parts[i].settings.postSilence = nil }
+            if i < parts.count - 1 { parts[i].settings.postSilence = nil; parts[i].settings.gapAfter = nil }
         }
         parts[0].id = id
         return parts

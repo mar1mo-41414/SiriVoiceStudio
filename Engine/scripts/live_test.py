@@ -74,6 +74,15 @@ def test_segments():
         assert abs(len(joined) - la - lb - 0.28 * 48000) < 4800, "文の間に自然な間が入る"
         tight, _ = s.synth(segments=[{"text": a, "settings": {"postSilence": 0}}, {"text": b}])
         assert abs(len(tight) - la - lb) < 4800, "無音 0 の指定を優先する"
+        # 次の区間までの間隔。自然な間の代わりに入り、前後の無音とは足し合わせる。最後の区間のあとには入らない。
+        def extra(first, second={}, **kw):
+            pcm, _ = s.synth(segments=[{"text": a, "settings": first}, {"text": b, "settings": second}], **kw)
+            return (len(pcm) - la - lb) / 48000
+        for want, got in [(1.5, extra({"gapAfter": 1.5})), (0, extra({"gapAfter": 0})), (1.5, extra({"gapAfter": 1.5}, {"gapAfter": 3})),
+                          (2.75, extra({"gapAfter": 1.5, "postSilence": 0.5}, {"preSilence": 0.75})), (0.28, extra({}, {"gapAfter": 3})),
+                          (1, extra({}, settings={"gapAfter": 1})), (0.5, extra({"gapAfter": 0.5}, settings={"gapAfter": 1}))]:
+            assert abs(got - want) < 0.1, (want, got)
+        assert abs(len(s.synth(text=a, settings={"gapAfter": 2})[0]) - la) < 2400, "1 つだけなら入らない"
         mixed, _ = s.synth(segments=[{"text": "今日は"}, {"text": "とても", "settings": {"rate": 0.5, "volume": 2}}, {"text": "良い天気です。"}, {"text": "……"}])
         assert len(mixed) > 48000
 

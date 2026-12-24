@@ -73,6 +73,19 @@ private func R(_ a: Int, _ n: Int) -> NSRange { NSRange(location: a, length: n) 
         var joined = a; joined.append(b)
         #expect(joined.text == sample.text && joined.ranges == sample.ranges)
     }
+    /// 行間は、分けたら最後の部分に付き、つなげたら後ろの文章のものになる。
+    @Test func gapStaysAtTheEnd() throws {
+        let s = Segment(text: "一つ目。二つ目。三つ目。", settings: SpeechSettings(rate: 2, gapAfter: 1.5))
+        let (a, b) = s.split(at: 4)
+        #expect(a.settings == fast && b.settings.gapAfter == 1.5)
+        #expect(s.sentences().map(\.settings.gapAfter) == [nil, nil, 1.5])
+        var joined = s; joined.append(Segment(text: "四", settings: SpeechSettings(gapAfter: 0)))
+        #expect(joined.settings.gapAfter == 0)
+        let script = Script(settings: SpeechSettings(gapAfter: 2), segments: [s])
+        #expect(try Script(data: script.data()) == script)
+        let bad = Script(segments: [Segment(text: "あい", ranges: [StyledRange(location: 0, length: 1, settings: SpeechSettings(gapAfter: 1))])])
+        #expect(throws: StudioError.self) { try Script(data: bad.data()) }
+    }
 }
 
 @Suite struct DifferenceTests {
@@ -185,6 +198,12 @@ private func R(_ a: Int, _ n: Int) -> NSRange { NSRange(location: a, length: n) 
         #expect(try await c.export(script.request(for: script.segments), to: url).duration > 0.5)
         #expect(try Data(contentsOf: url).prefix(4) == Data("RIFF".utf8))
         #expect(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int == 0o644)
+        // 行間は、読まない文章をとばして数え、つないだ音声だけに入る。
+        func length(_ segments: [Segment], _ all: SpeechSettings = .init()) async throws -> Double { try await c.export(Script(settings: all, segments: segments).request(for: segments), to: url).duration }
+        let one = Segment(text: "一つ目。", settings: SpeechSettings(gapAfter: 2)), off = Segment(text: "読まない。", enabled: false, settings: SpeechSettings(gapAfter: 9)), two = Segment(text: "二つ目。")
+        let parts = try await length([one]) + length([two])
+        #expect(try await abs(length([one, off, two]) - parts - 2) < 0.1)
+        #expect(try await abs(length([two, one], SpeechSettings(gapAfter: 1)) - parts - 1) < 0.1)
         await #expect(throws: StudioError.self) { _ = try await c.export(Script(voice: "nobody").request(for: [s]), to: url) }
         try await c.removeDictionary("main")
     }

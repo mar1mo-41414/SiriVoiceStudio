@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Engine {
-    public static let version = "0.3.0"
+    public static let version = "0.4.0"
     public static let sampleRate = 48_000
     public static let defaultVoice = "sakura"
     public static let defaultLanguage = "ja-JP"
@@ -66,10 +66,12 @@ public struct SpeechSettings: Codable, Equatable, Sendable {
     public var volume: Double?
     public var preSilence: Double?
     public var postSilence: Double?
-    enum CodingKeys: String, CodingKey, CaseIterable { case rate, pitch, volume, preSilence, postSilence }
+    /// 次の区間までの間隔。前後の無音とは別に足す。次の区間が無ければ使わない。
+    public var gapAfter: Double?
+    enum CodingKeys: String, CodingKey, CaseIterable { case rate, pitch, volume, preSilence, postSilence, gapAfter }
 
-    public init(rate: Double? = nil, pitch: Double? = nil, volume: Double? = nil, preSilence: Double? = nil, postSilence: Double? = nil) {
-        self.rate = rate; self.pitch = pitch; self.volume = volume; self.preSilence = preSilence; self.postSilence = postSilence
+    public init(rate: Double? = nil, pitch: Double? = nil, volume: Double? = nil, preSilence: Double? = nil, postSilence: Double? = nil, gapAfter: Double? = nil) {
+        self.rate = rate; self.pitch = pitch; self.volume = volume; self.preSilence = preSilence; self.postSilence = postSilence; self.gapAfter = gapAfter
     }
     public init(from decoder: Decoder) throws {
         try rejectUnknownKeys(decoder, CodingKeys.self)
@@ -79,11 +81,13 @@ public struct SpeechSettings: Codable, Equatable, Sendable {
         volume = try c.decodeIfPresent(Double.self, forKey: .volume)
         preSilence = try c.decodeIfPresent(Double.self, forKey: .preSilence)
         postSilence = try c.decodeIfPresent(Double.self, forKey: .postSilence)
+        gapAfter = try c.decodeIfPresent(Double.self, forKey: .gapAfter)
     }
 
     public static let limits: [(name: String, range: ClosedRange<Double>, path: KeyPath<SpeechSettings, Double?>)] = [
         ("rate", 0.25...4, \.rate), ("pitch", 0.5...2, \.pitch), ("volume", 0...4, \.volume),
         ("preSilence", 0...60, \.preSilence), ("postSilence", 0...60, \.postSilence),
+        ("gapAfter", 0...60, \.gapAfter),
     ]
     func validate() throws {
         for (name, range, path) in Self.limits {
@@ -163,6 +167,7 @@ public struct SpeechRange: Codable, Equatable, Sendable {
                 throw EngineError(.invalidRequest, "範囲の設定が文章の外を指しています(location \(r.location)、length \(r.length))")
             }
             guard r.location >= end else { throw EngineError(.invalidRequest, "範囲の設定が重なっています(location \(r.location))") }
+            guard r.settings.gapAfter == nil else { throw EngineError(.invalidRequest, "gapAfter は区間の間隔なので、範囲には指定できません(location \(r.location))") }
             try r.settings.validate()
             end = r.location + r.length
         }

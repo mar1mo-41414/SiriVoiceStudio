@@ -39,6 +39,8 @@ public final class Synthesizer: @unchecked Sendable {
 
         // 直前の区間のあとに、まだ出力していない「自然な間」。次の区間が無ければ捨てる。
         var pendingPause = 0.0
+        // 直前の区間に指定された、次の区間までの間隔。
+        var pendingGap: Double?
         for (index, segment) in segments.enumerated() {
             let own = segment.settings, base = request.settings
             let pieces = try converter.pieces(segment.text, readings: segment.readings, ranges: segment.ranges)
@@ -50,8 +52,8 @@ public final class Synthesizer: @unchecked Sendable {
                 let pre = part.preSilence ?? (i == 0 ? own.preSilence ?? base.preSilence : nil)
                 let post = part.postSilence ?? (i == pieces.count - 1 ? own.postSilence ?? base.postSilence : nil)
                 // 無音の長さが明示されていれば、自然な間は足さない。
-                try silence(pre ?? pendingPause)
-                pendingPause = 0
+                try silence(pendingGap.map { $0 + (pre ?? 0) } ?? pre ?? pendingPause)
+                pendingPause = 0; pendingGap = nil
                 if i == 0 { onSegment(index, Double(written) / Double(Engine.sampleRate)) }
 
                 let chunks = TextSplitter.split(piece.text)
@@ -87,6 +89,7 @@ public final class Synthesizer: @unchecked Sendable {
                     }
                 }
                 if let post { try silence(post) } else { pendingPause = gap }
+                if i == pieces.count - 1 { pendingGap = own.gapAfter ?? base.gapAfter }
             }
         }
         guard spoken else { throw EngineError(.nothingToSpeak, "読み上げられる文字がありません") }

@@ -17,11 +17,13 @@ struct SettingItem: Identifiable {
         SettingItem(name: "前の無音", path: \.preSilence, slider: 0...5, limits: 0...60, step: 0.1, standard: nil, unit: "秒"),
         SettingItem(name: "後の無音", path: \.postSilence, slider: 0...5, limits: 0...60, step: 0.1, standard: nil, unit: "秒"),
     ]
+    /// 行と行の間隔。文字の範囲には付けられないので、ほかの項目とは分けて出す。
+    static let gap = SettingItem(name: "次の行までの間隔", path: \.gapAfter, slider: 0...5, limits: 0...60, step: 0.1, standard: nil, unit: "秒")
 }
 
 extension SpeechSettings {
     /// 「速度 1.2倍・後の無音 0.5秒」のような短い説明。
     var summary: String {
-        SettingItem.all.compactMap { i in self[keyPath: i.path].map { "\(i.name) \($0.formatted(.number.precision(.fractionLength(0...2))))\(i.unit)" } }.joined(separator: "・")
+        (SettingItem.all + [.gap]).compactMap { i in self[keyPath: i.path].map { "\(i.name) \($0.formatted(.number.precision(.fractionLength(0...2))))\(i.unit)" } }.joined(separator: "・")
     }
 }

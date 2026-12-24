@@ -88,7 +88,7 @@ struct StudioCommands: Commands {
         CommandMenu("再生") {
             Button("選択した部分を試聴") { model.playSelection() }.keyboardShortcut(.return).disabled(!hasSelection)
             Button("ここから最後まで再生") { model.playToEnd() }.keyboardShortcut(.return, modifiers: [.command, .shift])
-            Button("最初から再生") { model.playAll() }.keyboardShortcut(.return, modifiers: [.command, .option])
+            Button("台本全体を再生") { model.playAll() }.keyboardShortcut(.return, modifiers: [.command, .option])
             Divider()
             Button(model.playback?.status.state == "paused" ? "再開" : "一時停止") { model.togglePause() }.keyboardShortcut("p", modifiers: [.command, .option]).disabled(model.playback?.isActive != true)
             Button("停止") { model.stop() }.keyboardShortcut(".").disabled(model.playback?.isActive != true)

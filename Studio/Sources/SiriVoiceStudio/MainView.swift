@@ -31,6 +31,9 @@ struct MainView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         let active = model.playback?.isActive == true
+        ToolbarItem {
+            Button("全体を再生", systemImage: "play.square.stack") { model.playAll() }.labelStyle(.titleAndIcon).help("台本全体を最初から再生(⌥⌘↩)")
+        }
         ToolbarItemGroup {
             Button("試聴", systemImage: "play.fill") { model.playSelection() }.help("選択した部分を試聴(⌘↩)")
             Button("ここから最後まで", systemImage: "forward.end.fill") { model.playToEnd() }.help("ここから最後まで再生(⇧⌘↩)")

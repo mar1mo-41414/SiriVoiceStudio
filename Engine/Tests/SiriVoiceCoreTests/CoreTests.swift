@@ -167,6 +167,13 @@ private func convert(_ text: String, _ rules: [DictionaryRule]) throws -> String
 
 @Suite struct RequestTests {
     private func decode(_ s: String) throws -> SpeechRequest { try decodeJSON(SpeechRequest.self, from: Data(s.utf8)) }
+    @Test func gapBelongsToWholeSegments() throws {
+        func resolve(_ json: String) throws -> [SpeechSegment] { try decodeJSON(SpeechRequest.self, from: Data(json.utf8)).resolvedSegments() }
+        #expect(try resolve(#"{"settings":{"gapAfter":1},"segments":[{"text":"あ","settings":{"gapAfter":0}},{"text":"い"}]}"#).map(\.settings.gapAfter) == [0, nil])
+        for bad in [#"{"text":"あ","settings":{"gapAfter":-1}}"#, #"{"segments":[{"text":"あ","settings":{"gapAfter":61}}]}"#, #"{"segments":[{"text":"あ","ranges":[{"location":0,"length":1,"settings":{"gapAfter":1}}]}]}"#] {
+            #expect(throws: EngineError.self) { _ = try resolve(bad) }
+        }
+    }
     @Test func rejectsMistakes() throws {
         #expect(throws: EngineError.self) { try decode(#"{"text":"a","settings":{"speed":2}}"#) }
         #expect(throws: EngineError.self) { try decode(#"{"text":1}"#) }

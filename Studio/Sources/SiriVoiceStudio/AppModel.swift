@@ -245,6 +245,12 @@ import UniformTypeIdentifiers
         let first = d.script.segments.firstIndex { d.selectedIDs.contains($0.id) } ?? 0
         start(d) { Array(d.script.segments[first...]) }
     }
+    /// 選択中の文章と、その次に読む文章を続けて再生する。行間を確かめるために使う。
+    func playWithNext() {
+        guard let d = current, let last = d.script.segments.lastIndex(where: { d.selectedIDs.contains($0.id) }) else { return }
+        let next = d.script.segments[(last + 1)...].first(where: \.isSpoken)
+        start(d) { d.selectedSegments.map { var s = $0; s.enabled = true; return s } + (next.map { [$0] } ?? []) }
+    }
     func playAll() { guard let d = current else { return }; start(d) { d.script.segments } }
 
     private func start(_ d: Document, _ parts: @escaping () async throws -> [Segment]) {

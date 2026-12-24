@@ -13,8 +13,10 @@ public struct SpeechSettings: Codable, Equatable, Sendable {
     public var volume: Double?
     public var preSilence: Double?
     public var postSilence: Double?
-    public init(rate: Double? = nil, pitch: Double? = nil, volume: Double? = nil, preSilence: Double? = nil, postSilence: Double? = nil) {
-        self.rate = rate; self.pitch = pitch; self.volume = volume; self.preSilence = preSilence; self.postSilence = postSilence
+    /// 次の行までの間隔。前後の無音とは別に足す。文章と台本全体にだけ付けられる。
+    public var gapAfter: Double?
+    public init(rate: Double? = nil, pitch: Double? = nil, volume: Double? = nil, preSilence: Double? = nil, postSilence: Double? = nil, gapAfter: Double? = nil) {
+        self.rate = rate; self.pitch = pitch; self.volume = volume; self.preSilence = preSilence; self.postSilence = postSilence; self.gapAfter = gapAfter
     }
     public var isEmpty: Bool { self == SpeechSettings() }
 }
@@ -94,7 +96,7 @@ public struct Segment: Codable, Equatable, Identifiable, Sendable {
     public func split(at position: Int) -> (Segment, Segment) {
         var first = slice(NSRange(location: 0, length: position)), second = slice(NSRange(location: position, length: length - position))
         first.id = id
-        first.settings.postSilence = nil; second.settings.preSilence = nil
+        first.settings.postSilence = nil; first.settings.gapAfter = nil; second.settings.preSilence = nil
         return (first, second)
     }
 
@@ -117,7 +119,7 @@ public struct Segment: Codable, Equatable, Identifiable, Sendable {
         text += other.text
         ranges += other.ranges.map { StyledRange(location: $0.location + offset, length: $0.length, settings: $0.settings) }
         readings += other.readings.map { Reading(location: $0.location + offset, length: $0.length, original: $0.original, reading: $0.reading) }
-        settings.postSilence = other.settings.postSilence
+        settings.postSilence = other.settings.postSilence; settings.gapAfter = other.settings.gapAfter
         normalize()
     }
 
@@ -184,7 +186,7 @@ public struct Segment: Codable, Equatable, Identifiable, Sendable {
         func bad(_ what: String) -> StudioError { StudioError("\(number) 番目の文章の\(what)が正しくありません") }
         var end = 0
         for r in ranges.sorted(by: { $0.location < $1.location }) {
-            guard r.location >= end, r.length > 0, r.location <= length, r.length <= length - r.location else { throw bad("範囲の設定") }
+            guard r.location >= end, r.length > 0, r.location <= length, r.length <= length - r.location, r.settings.gapAfter == nil else { throw bad("範囲の設定") }
             end = NSMaxRange(r.range)
         }
         end = 0
