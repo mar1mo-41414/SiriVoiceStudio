@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Engine {
-    public static let version = "0.2.0"
+    public static let version = "0.3.0"
     public static let sampleRate = 48_000
     public static let defaultVoice = "sakura"
     public static let defaultLanguage = "ja-JP"
@@ -140,13 +140,44 @@ public struct Reading: Codable, Equatable, Sendable {
     }
 }
 
+/// 区間の中の一部分だけに適用する設定。省略した項目は区間の設定に従う。
+public struct SpeechRange: Codable, Equatable, Sendable {
+    /// 元の文章での位置(UTF-16 単位)。
+    public var location: Int
+    public var length: Int
+    public var settings: SpeechSettings
+    enum CodingKeys: String, CodingKey, CaseIterable { case location, length, settings }
+    public init(location: Int, length: Int, settings: SpeechSettings) { self.location = location; self.length = length; self.settings = settings }
+    public init(from decoder: Decoder) throws {
+        try rejectUnknownKeys(decoder, CodingKeys.self)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        location = try c.decode(Int.self, forKey: .location)
+        length = try c.decode(Int.self, forKey: .length)
+        settings = try c.decode(SpeechSettings.self, forKey: .settings)
+    }
+    static func validated(_ list: [SpeechRange], in text: String) throws -> [SpeechRange] {
+        let length = (text as NSString).length, sorted = list.sorted { $0.location < $1.location }
+        var end = 0
+        for r in sorted {
+            guard r.location >= 0, r.length > 0, r.location <= length, r.length <= length - r.location else {
+                throw EngineError(.invalidRequest, "範囲の設定が文章の外を指しています(location \(r.location)、length \(r.length))")
+            }
+            guard r.location >= end else { throw EngineError(.invalidRequest, "範囲の設定が重なっています(location \(r.location))") }
+            try r.settings.validate()
+            end = r.location + r.length
+        }
+        return sorted
+    }
+}
+
 public struct SpeechSegment: Codable, Equatable, Sendable {
     public var text: String
     public var settings: SpeechSettings
     public var readings: [Reading]
-    enum CodingKeys: String, CodingKey, CaseIterable { case text, settings, readings }
-    public init(text: String, settings: SpeechSettings = .init(), readings: [Reading] = []) {
-        self.text = text; self.settings = settings; self.readings = readings
+    public var ranges: [SpeechRange]
+    enum CodingKeys: String, CodingKey, CaseIterable { case text, settings, readings, ranges }
+    public init(text: String, settings: SpeechSettings = .init(), readings: [Reading] = [], ranges: [SpeechRange] = []) {
+        self.text = text; self.settings = settings; self.readings = readings; self.ranges = ranges
     }
     public init(from decoder: Decoder) throws {
         try rejectUnknownKeys(decoder, CodingKeys.self)
@@ -154,6 +185,7 @@ public struct SpeechSegment: Codable, Equatable, Sendable {
         text = try c.decode(String.self, forKey: .text)
         settings = try c.decodeIfPresent(SpeechSettings.self, forKey: .settings) ?? .init()
         readings = try c.decodeIfPresent([Reading].self, forKey: .readings) ?? []
+        ranges = try c.decodeIfPresent([SpeechRange].self, forKey: .ranges) ?? []
     }
 }
 
@@ -195,7 +227,7 @@ public struct SpeechRequest: Codable, Equatable, Sendable {
         case (nil, let s?): list = s
         default: throw EngineError(.invalidRequest, "text と segments のどちらか一方を指定してください")
         }
-        for s in list { try s.settings.validate(); _ = try Reading.validated(s.readings, in: s.text) }
+        for s in list { try s.settings.validate(); _ = try Reading.validated(s.readings, in: s.text); _ = try SpeechRange.validated(s.ranges, in: s.text) }
         guard list.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             throw EngineError(.nothingToSpeak, "テキストが空です")
         }

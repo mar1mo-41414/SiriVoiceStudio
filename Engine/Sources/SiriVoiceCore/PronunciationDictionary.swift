@@ -122,6 +122,69 @@ public struct TextConverter: Sendable {
         Self.apply(try replacements(text, readings), to: text as NSString)
     }
 
+    /// 同じ設定で読み上げる、ひと続きの部分。
+    struct Piece: Equatable { var text: String; var settings: SpeechSettings }
+
+    /// 文章全体に辞書を適用してから、範囲ごとの設定に沿って分ける。必ず 1 つ以上を返す。
+    /// 置き換えられた語は途中で分けず、その語に最初に触れた範囲の設定で読む。
+    func pieces(_ text: String, readings: [Reading], ranges: [SpeechRange]) throws -> [Piece] {
+        let source = text as NSString, replaced = try replacements(text, readings)
+        var pieces: [Piece] = [], position = 0
+        func add(until end: Int, _ settings: SpeechSettings) {
+            guard end > position else { return }
+            let part = replaced.filter { $0.range.location >= position && NSMaxRange($0.range) <= end }
+            pieces.append(Piece(text: Self.apply(part, to: source, from: position, until: end), settings: settings))
+            position = end
+        }
+        for r in try SpeechRange.validated(ranges, in: text) {
+            let composed = source.rangeOfComposedCharacterSequences(for: NSRange(location: r.location, length: r.length))
+            var start = composed.location, end = NSMaxRange(composed)
+            for word in replaced {
+                if word.range.location < start, start < NSMaxRange(word.range) { start = word.range.location }
+                if word.range.location < end, end < NSMaxRange(word.range) { end = NSMaxRange(word.range) }
+            }
+            add(until: max(start, position), .init())
+            add(until: end, r.settings)
+        }
+        add(until: source.length, .init())
+        return Self.attachPunctuation(pieces)
+    }
+
+    /// 「？」などの記号だけが切り離されると語尾の抑揚が失われるため、前(先頭なら次)の部分に付ける。
+    private static func attachPunctuation(_ pieces: [Piece]) -> [Piece] {
+        func sum(_ values: Double?...) -> Double? { let v = values.compactMap { $0 }; return v.isEmpty ? nil : v.reduce(0, +) }
+        var result: [Piece] = [], leading: Piece?
+        for var piece in pieces {
+            if !result.isEmpty {
+                let marks = piece.text.prefix { "。、！？!?，,．…」』）)】”’".contains($0) }
+                if marks.count < piece.text.count {
+                    result[result.count - 1].text += marks
+                    piece.text.removeFirst(marks.count)
+                }
+            }
+            if !piece.text.contains(where: { $0.isLetter || $0.isNumber }) {
+                // 記号に付けた無音(読点の間を延ばすなど)は、くっつけた先に引き継ぐ。
+                let silence = (piece.settings.preSilence, piece.settings.postSilence)
+                if var last = result.popLast() {
+                    last.text += piece.text
+                    last.settings.postSilence = sum(last.settings.postSilence, silence.0, silence.1)
+                    result.append(last)
+                } else {
+                    leading = Piece(text: (leading?.text ?? "") + piece.text, settings: .init(preSilence: sum(leading?.settings.preSilence, silence.0, silence.1)))
+                }
+                continue
+            }
+            if let l = leading {
+                piece.text = l.text + piece.text
+                piece.settings.preSilence = sum(l.settings.preSilence, piece.settings.preSilence)
+                leading = nil
+            }
+            result.append(piece)
+        }
+        if result.isEmpty { return [leading ?? Piece(text: "", settings: .init())] }
+        return result
+    }
+
     /// 編集画面での確認と修正のために、単語ごとの内訳も求める。
     public func preview(_ text: String, readings: [Reading] = []) throws -> Conversion {
         let source = text as NSString, accepted = try replacements(text, readings)
@@ -142,13 +205,13 @@ public struct TextConverter: Sendable {
         return Conversion(original: text, converted: Self.apply(accepted, to: source), words: words)
     }
 
-    private static func apply(_ list: [Replacement], to source: NSString) -> String {
-        var output = "", position = 0
+    private static func apply(_ list: [Replacement], to source: NSString, from start: Int = 0, until end: Int? = nil) -> String {
+        var output = "", position = start
         for r in list {
             output += source.substring(with: NSRange(location: position, length: r.range.location - position)) + r.text
             position = NSMaxRange(r.range)
         }
-        return output + source.substring(from: position)
+        return output + source.substring(with: NSRange(location: position, length: (end ?? source.length) - position))
     }
 
     private static func wordRanges(in source: NSString, _ range: NSRange) -> [NSRange] {

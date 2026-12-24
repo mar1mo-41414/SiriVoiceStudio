@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>si.f5.markun.sirivoice-studio</string>
+  <key>CFBundleName</key><string>SiriVoice Studio</string>
+  <key>CFBundleDisplayName</key><string>SiriVoice Studio</string>
+  <key>CFBundleExecutable</key><string>SiriVoiceStudio</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleDevelopmentRegion</key><string>ja</string>
+  <key>CFBundleLocalizations</key><array><string>ja</string></array>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleDocumentTypes</key><array><dict>
+    <key>CFBundleTypeName</key><string>SiriVoice の台本</string>
+    <key>CFBundleTypeRole</key><string>Editor</string>
+    <key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key><array><string>si.f5.markun.sirivoice-script</string></array>
+  </dict></array>
+  <key>UTExportedTypeDeclarations</key><array><dict>
+    <key>UTTypeIdentifier</key><string>si.f5.markun.sirivoice-script</string>
+    <key>UTTypeDescription</key><string>SiriVoice の台本</string>
+    <key>UTTypeConformsTo</key><array><string>public.json</string></array>
+    <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>sirivoice</string></array></dict>
+  </dict><dict>
+    <key>UTTypeIdentifier</key><string>si.f5.markun.sirivoice-segment</string>
+    <key>UTTypeDescription</key><string>SiriVoice の文章</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+  </dict></array>
+</dict></plist>

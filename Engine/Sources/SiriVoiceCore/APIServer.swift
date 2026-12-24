@@ -4,8 +4,12 @@ public final class APIServer: @unchecked Sendable {
     public static let defaultPort: UInt16 = 47820
     private let synthesizer: Synthesizer, player: Player, http: HTTPServer, idleTimeout: TimeInterval
     private let lock = NSLock()
-    private var lastActivity = Date(), syntheses: [ObjectIdentifier: CancelToken] = [:], stopping = false
+    private var lastActivity = Date(), syntheses: [ObjectIdentifier: Synthesis] = [:], stopping = false
     private let started = Date()
+
+    /// 進行中の合成。`segment` は処理中の区間の番号(0 から)。
+    private struct Synthesis { let cancel: CancelToken, segments: Int; var segment = 0 }
+    private struct Progress: Encodable { let segment: Int, segments: Int }
 
     public init(synthesizer: Synthesizer, port: UInt16, idleTimeout: TimeInterval) throws {
         self.synthesizer = synthesizer; self.idleTimeout = idleTimeout
@@ -37,7 +41,7 @@ public final class APIServer: @unchecked Sendable {
     }
     public func stop() {
         guard lock.withLock({ let first = !stopping; stopping = true; return first }) else { return }
-        for t in lock.withLock({ Array(syntheses.values) }) { t.cancel() }
+        for s in lock.withLock({ Array(syntheses.values) }) { s.cancel.cancel() }
         player.stop()
         http.shutdown()
     }
@@ -109,20 +113,22 @@ public final class APIServer: @unchecked Sendable {
     private struct Status: Encodable {
         let engine = "SiriVoice Engine", version = Engine.version, pid = getpid()
         let available: Bool, problem: String?, defaultVoice = Engine.defaultVoice
-        let uptime: Double, idleTimeout: Double, activeSyntheses: Int, playback: Player.Status
+        let uptime: Double, idleTimeout: Double, syntheses: [Progress], playback: Player.Status
     }
     private func status() -> Status {
         var problem: String?
         do { if try synthesizer.voices().isEmpty { problem = "Siri 音声が導入されていません" } } catch { problem = error.localizedDescription }
         return Status(available: problem == nil, problem: problem, uptime: Date().timeIntervalSince(started), idleTimeout: idleTimeout,
-                      activeSyntheses: lock.withLock { syntheses.count }, playback: player.status)
+                      syntheses: lock.withLock { syntheses.values.map { Progress(segment: $0.segment, segments: $0.segments) } }, playback: player.status)
     }
 
     private func synthesize(_ request: SpeechRequest, _ c: HTTPConnection) throws {
         try synthesizer.validate(request)
         let cancel = CancelToken { c.isClosedByPeer }
-        lock.withLock { syntheses[ObjectIdentifier(cancel)] = cancel }
-        defer { lock.withLock { syntheses[ObjectIdentifier(cancel)] = nil } }
+        let key = ObjectIdentifier(cancel)
+        lock.withLock { syntheses[key] = Synthesis(cancel: cancel, segments: request.segments?.count ?? 1) }
+        defer { lock.withLock { syntheses[key] = nil } }
+        func progress(_ segment: Int, _: Double) { lock.withLock { syntheses[key]?.segment = segment } }
         switch request.format {
         case .pcm:
             // 合成できた分から順に送る。
@@ -134,13 +140,13 @@ public final class APIServer: @unchecked Sendable {
                 }
                 try chunk(data)
             }
-            try synthesizer.render(request, to: sink, cancel: cancel)
+            try synthesizer.render(request, to: sink, cancel: cancel, onSegment: progress)
             try c.send(Data("0\r\n\r\n".utf8))
         case .wav:
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("sirivoice-\(UUID().uuidString).wav")
             defer { try? FileManager.default.removeItem(at: url) }
             let sink = try WAVFileSink(url: url)
-            let summary = try synthesizer.render(request, to: sink, cancel: cancel)
+            let summary = try synthesizer.render(request, to: sink, cancel: cancel, onSegment: progress)
             try sink.finish()
             let file = try FileHandle(forReadingFrom: url)
             defer { try? file.close() }

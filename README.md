@@ -8,7 +8,7 @@ macOS の Siri が応答に使う音声で、任意のテキストを読み上�
 | 部分 | 状態 |
 |---|---|
 | SiriVoice Engine(コマンドと HTTP API) | 利用可能 |
-| SiriVoice Studio(GUI アプリ) | 未着手(Phase 3) |
+| SiriVoice Studio(GUI アプリ) | 利用可能 |
 
 ## 必要なもの
 
@@ -16,17 +16,24 @@ macOS の Siri が応答に使う音声で、任意のテキストを読み上�
 - Xcode(macOS 27 SDK)
 - システム設定で導入済みの Siri 音声
 
-## ビルド
+## アプリで使う
+
+```bash
+Studio/scripts/build_app.sh
+```
+
+`Studio/build/SiriVoice Studio.app` ができます。エンジンも中に入るので、このアプリだけで動きます。
+
+台本を文章ごとに編集し、速度・音程・音量・無音・読みを、文章単位でも選んだ文字だけでも変えられます。試聴と WAV の書き出しもできます。
+操作は [アプリの使い方と仕様](docs/studio.md) を見てください。
+
+## コマンドで使う
 
 ```bash
 swift build -c release --package-path Engine
 ```
 
-実行ファイルは `Engine/.build/release/sirivoice` にできます。
-
-## コマンドで使う
-
-以下では実行ファイルを `sirivoice` と書きます。
+実行ファイルは `Engine/.build/release/sirivoice` にできます。以下では実行ファイルを `sirivoice` と書きます。
 
 ```bash
 sirivoice synth "こんにちは。"
@@ -57,6 +64,8 @@ API の詳細は [エンジン仕様](docs/engine.md) を見てください。
 
 ## 読み間違いを直す(辞書)
 
+アプリでは画面から登録できます。コマンドでは次のようにします。
+
 ```bash
 echo '{"id":"names","rules":[{"from":"nasne","to":"ナスネ"}]}' | sirivoice dict set -
 ```
@@ -78,6 +87,7 @@ sirivoice dict preview "nasneを買いました。"
 
 ## 文書
 
+- [アプリの使い方と仕様](docs/studio.md)
 - [エンジン仕様](docs/engine.md)
 - [Phase 1 技術調査レポート](docs/phase1-report.md)
 - [作業履歴](HISTORY.md)

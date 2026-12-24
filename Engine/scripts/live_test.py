@@ -77,6 +77,26 @@ def test_segments():
         mixed, _ = s.synth(segments=[{"text": "今日は"}, {"text": "とても", "settings": {"rate": 0.5, "volume": 2}}, {"text": "良い天気です。"}, {"text": "……"}])
         assert len(mixed) > 48000
 
+def test_ranges():
+    with Server() as s:
+        text = "今日はとても良い天気です。"
+        plain, _ = s.synth(segments=[{"text": text}])
+        louder, _ = s.synth(segments=[{"text": text, "ranges": [{"location": 3, "length": 3, "settings": {"volume": 0}}]}])
+        silent = max((len(run) for run in "".join("0" if abs(x) == 0 else "1" for x in louder).split("1")), default=0)
+        assert silent > 9600, "範囲の中だけ無音になる"
+        paused, _ = s.synth(segments=[{"text": text, "settings": {"preSilence": 1}, "ranges": [{"location": 3, "length": 3, "settings": {"postSilence": 1}}]}])
+        assert 1.6 * 48000 < len(paused) - len(plain) < 3.2 * 48000, "文の前の無音は先頭に 1 回だけ入る"
+        assert s.call("POST", "/v1/synthesize", {"segments": [{"text": "短", "ranges": [{"location": 0, "length": 5, "settings": {}}]}]})[0] == 400
+
+def test_progress():
+    with Server() as s:
+        parts = [{"text": f"{i}番目です。", "settings": {"volume": 0}} for i in range(1, 5)]
+        s.call("POST", "/v1/play", {"segments": parts}); seen = []
+        def poll():
+            p = s.call("GET", "/v1/status")[1]["playback"]; seen.append(p.get("segment")); return p["state"] == "finished"
+        assert until(poll, 15); order = [x for i, x in enumerate(seen) if x is not None and (i == 0 or seen[i - 1] != x)]
+        assert order == [0, 1, 2, 3], order
+
 def test_dictionary():
     with Server() as s:
         d = {"id": "names", "rules": [{"from": "nasne", "to": "ナスネ"}, {"from": "XG", "to": "エックスジー", "caseSensitive": True}]}
@@ -131,7 +151,7 @@ def test_cancel_and_streaming():
         r = c.getresponse(); assert r.status == 200 and len(r.read(48000)) == 48000
         assert time.time() - t < 3, "全体の完成を待たずに届く"
         r.close(); c.close()
-        active = lambda: s.call("GET", "/v1/status")[1]["activeSyntheses"]
+        active = lambda: len(s.call("GET", "/v1/status")[1]["syntheses"])
         assert until(lambda: active() == 0, 5), "PCM: 切断で中止される"
         c = http.client.HTTPConnection("127.0.0.1", s.port, timeout=30)
         c.request("POST", "/v1/synthesize", json.dumps({"text": LONG}), {"Content-Type": "application/json"})

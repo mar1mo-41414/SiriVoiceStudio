@@ -51,7 +51,7 @@ func text(_ words: [String]) -> String {
     return s
 }
 func printJSON<T: Encodable>(_ v: T) throws { print(String(decoding: try encodeJSON(v, pretty: true), as: UTF8.self)) }
-func unknown(_ a: String) -> Never { fail("不明なオプションです: \(a)(--help で使い方を表示)", code: 2) }
+func unknown(_ a: String) -> Never { if a == "-h" || a == "--help" { print(usage); exit(0) }; fail("不明なオプションです: \(a)(--help で使い方を表示)", code: 2) }
 
 var directory = DictionaryStore.defaultDirectory
 if let i = args.firstIndex(of: "--data-dir"), i < (args.firstIndex(of: "--") ?? args.count) {

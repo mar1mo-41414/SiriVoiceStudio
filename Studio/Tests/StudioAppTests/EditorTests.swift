@@ -1,0 +1,247 @@
+import AppKit
+@testable import SiriVoiceStudio
+import StudioCore
+import SwiftUI
+import Testing
+
+/// 実際のウィンドウに編集画面を載せて、キー入力と同じ経路で操作する。
+@Suite(.serialized) @MainActor struct EditorTests {
+    @MainActor final class Harness {
+        let model: AppModel, window: NSWindow
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("studio-app-\(UUID().uuidString)")
+        /// 設定も一時フォルダに置き、~/Library/Preferences に残さない。
+        var suite: String { folder.appendingPathComponent("preferences").path }
+        var document: SiriVoiceStudio.Document { model.current! }
+
+        init(_ segments: [Segment], inspector: Bool = false) throws {
+            _ = NSApplication.shared
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            model = AppModel(defaults: UserDefaults(suiteName: folder.appendingPathComponent("preferences").path)!, engine: EngineClient(executable: root.appendingPathComponent("Engine/.build/release/sirivoice"), dataDirectory: folder.path, idleTimeout: 20))
+            let file = folder.appendingPathComponent("a.sirivoice")
+            try Script(title: "t", settings: SpeechSettings(volume: 0), segments: segments).data().write(to: file)
+            model.open([file])
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let d = model.current!
+            window.contentView = NSHostingView(rootView: HStack(spacing: 0) { ScriptEditor(document: d); if inspector { InspectorView(document: d).frame(width: 320) } }.environment(model))
+            window.layoutIfNeeded(); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        private func runLoop() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        /// 画面の更新を進める。メインキューに積まれた処理は、ここで一度譲らないと実行されない。
+        func spin(_ seconds: Double = 0.1) async {
+            let end = Date(timeIntervalSinceNow: seconds)
+            while Date() < end { runLoop(); try? await Task.sleep(for: .milliseconds(5)) }
+        }
+        /// 条件が成り立つまで待つ。エンジンとの通信も進むよう、メインスレッドは譲る。
+        func wait(_ seconds: Double = 10, _ done: () -> Bool) async -> Bool {
+            let end = Date(timeIntervalSinceNow: seconds)
+            while !done() { if Date() > end { return false }; await spin(0.03) }
+            return true
+        }
+        func all<T: NSView>(_ type: T.Type, in view: NSView? = nil) -> [T] { let v = view ?? window.contentView!; return (v as? T).map { [$0] } ?? v.subviews.flatMap { all(type, in: $0) } }
+        func editor(_ text: String) -> SegmentNSTextView { all(SegmentNSTextView.self).first { $0.string == text }! }
+        var focused: SegmentNSTextView? { window.firstResponder as? SegmentNSTextView }
+        func focus(_ text: String, _ location: Int, _ length: Int = 0) async -> SegmentNSTextView {
+            let v = editor(text); window.makeFirstResponder(v); v.setSelectedRange(NSRange(location: location, length: length)); await spin(); return v
+        }
+        var texts: [String] { document.script.segments.map(\.text) }
+        func close() async { model.stop(); await model.shutdown(); window.close(); try? FileManager.default.removeItem(at: folder) }
+    }
+    private let none = NSRange(location: NSNotFound, length: 0)
+
+    @Test func typingAndUndo() async throws {
+        let h = try Harness([Segment(text: "今日は良い天気", ranges: [StyledRange(location: 3, length: 2, settings: SpeechSettings(rate: 2))])])
+        let v = await h.focus("今日は良い天気", 3)
+        v.insertText("とても", replacementRange: none); await h.spin()
+        #expect(h.texts == ["今日はとても良い天気"] && h.document.script.segments[0].ranges[0].location == 6 && h.document.isDirty)
+        #expect(v.selectedRange().location == 6)
+        #expect(v.textStorage?.attribute(.backgroundColor, at: 6, effectiveRange: nil) != nil && v.textStorage?.attribute(.backgroundColor, at: 5, effectiveRange: nil) == nil)
+        h.document.undo(); await h.spin()
+        #expect(v.string == "今日は良い天気" && !h.document.isDirty)
+        h.document.redo(); await h.spin()
+        #expect(v.string == "今日はとても良い天気")
+        await h.close()
+    }
+
+    /// 変換中に画面が更新されても、入力中の文字を壊さず、確定したときに 1 回だけ反映する。
+    @Test func japaneseInputMethod() async throws {
+        let h = try Harness([Segment(text: "これはです。", ranges: [StyledRange(location: 3, length: 2, settings: SpeechSettings(rate: 2))])])
+        let v = await h.focus("これはです。", 3), id = h.document.script.segments[0].id
+        for s in ["か", "かん", "かんじ", "漢字"] {
+            v.setMarkedText(s, selectedRange: NSRange(location: (s as NSString).length, length: 0), replacementRange: none)
+            h.document.editSegment(id) { $0.settings.rate = Double(s.utf16.count) }  // 変換中に別の設定が変わった場合
+            h.document.conversions[id] = nil
+            await h.spin()
+            #expect(v.hasMarkedText() && v.string == "これは\(s)です。" && h.texts == ["これはです。"])
+        }
+        v.insertText("漢字", replacementRange: none); await h.spin()
+        #expect(!v.hasMarkedText() && h.texts == ["これは漢字です。"] && h.document.script.segments[0].ranges[0].range == NSRange(location: 5, length: 2))
+        // 変換を取り消した場合は、何も変わらない。
+        v.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: none); await h.spin()
+        v.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: none); await h.spin()
+        #expect(h.texts == ["これは漢字です。"] && v.string == "これは漢字です。")
+        await h.close()
+    }
+
+    @Test func returnSplitsAndBackspaceJoins() async throws {
+        let h = try Harness([Segment(text: "一つ目二つ目"), Segment(text: "最後")])
+        (await h.focus("一つ目二つ目", 3)).doCommand(by: #selector(NSResponder.insertNewline(_:))); await h.spin(0.2)
+        #expect(h.texts == ["一つ目", "二つ目", "最後"] && h.focused?.string == "二つ目" && h.focused?.selectedRange().location == 0)
+        h.focused?.insertText("→", replacementRange: none); await h.spin()
+        #expect(h.texts == ["一つ目", "→二つ目", "最後"])
+        h.focused?.setSelectedRange(NSRange(location: 0, length: 0))
+        h.focused?.doCommand(by: #selector(NSResponder.deleteBackward(_:))); await h.spin(0.2)
+        #expect(h.texts == ["一つ目→二つ目", "最後"] && h.focused?.selectedRange().location == 3)
+        h.focused?.doCommand(by: #selector(NSResponder.deleteBackward(_:))); await h.spin()
+        #expect(h.texts == ["一つ→二つ目", "最後"])
+        (await h.focus("最後", 2)).doCommand(by: #selector(NSResponder.insertNewline(_:))); await h.spin(0.2)
+        #expect(h.texts == ["一つ→二つ目", "最後", ""] && h.focused?.string == "")
+        await h.close()
+    }
+
+    /// 手ぶれで少し動いても、番号のクリックで選択できることを実際のマウスイベントで確かめる。
+    @Test func clickingTheNumberSelects() async throws {
+        let h = try Harness(["a", "b", "c", "d"].map { Segment(id: $0, text: $0) })
+        func click(_ text: String) async {
+            let e = h.editor(text), r = e.convert(e.bounds, to: nil), p = NSPoint(x: r.minX - 25, y: r.midY)
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseDragged, .leftMouseUp] {
+                h.window.sendEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: p.x + (t == .leftMouseDown ? 0 : 3), y: p.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: h.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: t == .leftMouseUp ? 0 : 1)!)
+                await h.spin()
+            }
+        }
+        h.window.setFrameOrigin(NSPoint(x: -8000, y: -8000)); h.window.orderFrontRegardless()  // 表示されていないとクリックが届かない
+        _ = await h.focus("a", 0)
+        await click("c"); #expect(h.document.selectedIDs == ["c"] && h.document.focusedID == nil && h.focused == nil)
+        await click("a"); #expect(h.document.selectedIDs == ["a"])
+        h.document.select("c", extend: true, toggle: false); #expect(h.document.selectedIDs == ["a", "b", "c"])
+        h.document.select("b", extend: false, toggle: true); #expect(h.document.selectedIDs == ["a", "c"])
+        await h.close()
+    }
+
+    @Test func arrowsMoveBetweenSegments() async throws {
+        let h = try Harness([Segment(text: "あいう"), Segment(text: "かきく")])
+        (await h.focus("あいう", 1)).doCommand(by: #selector(NSResponder.moveDown(_:))); await h.spin(0.2)
+        #expect(h.focused?.string == "かきく")
+        h.focused?.doCommand(by: #selector(NSResponder.moveUp(_:))); await h.spin(0.2)
+        #expect(h.focused?.string == "あいう")
+        await h.close()
+    }
+
+    @Test func rowHeightFollowsText() async throws {
+        let h = try Harness([Segment(text: "短い")])
+        let v = await h.focus("短い", 2), before = v.frame.height
+        v.insertText(String(repeating: "長い文章です。", count: 30), replacementRange: none); await h.spin(0.3)
+        #expect(v.frame.height > before * 2)
+        let grown = v.frame.height
+        v.setMarkedText(String(repeating: "変換中の文字", count: 40), selectedRange: NSRange(location: 0, length: 0), replacementRange: none); await h.spin(0.3)
+        #expect(v.frame.height > grown)
+        await h.close()
+    }
+
+    @Test func selectedCharactersGetTheirOwnSettings() async throws {
+        let h = try Harness([Segment(text: "今日はとても良い"), Segment(text: "次の文章")])
+        let v = await h.focus("今日はとても良い", 3, 3), id = h.document.script.segments[0].id
+        #expect(h.document.target == .range(id, NSRange(location: 3, length: 3)))
+        h.document.setValue(\.rate, 1.5); h.document.setValue(\.pitch, 1.2); await h.spin()
+        #expect(h.document.script.segments[0].ranges == [StyledRange(location: 3, length: 3, settings: SpeechSettings(rate: 1.5, pitch: 1.2))])
+        #expect(v.selectedRange() == NSRange(location: 3, length: 3) && h.document.value(\.rate).value == 1.5)
+        _ = await h.focus("次の文章", 0); await h.spin()
+        #expect(h.document.target == .segments([h.document.script.segments[1].id]) && v.selectedRange().length == 0)
+        h.document.setValue(\.volume, 0.5)
+        #expect(h.document.script.segments.map(\.settings.volume) == [nil, 0.5])
+        await h.close()
+    }
+
+    /// 右側の一覧で読みを書き換えると、その単語だけが変わること。空にすると戻ること。
+    @Test func readingIsEditedInTheWordList() async throws {
+        let h = try Harness([Segment(text: "nasneをnasnebianにします。")], inspector: true)
+        func field(_ value: String) -> NSTextField? { h.all(NSTextField.self).first { $0.isEditable && $0.stringValue == value } }
+        func type(_ text: String, into f: NSTextField) async {
+            h.window.makeFirstResponder(f); await h.spin()
+            let e = f.currentEditor() as! NSTextView
+            e.selectAll(nil); e.insertText(text, replacementRange: none); await h.spin()
+            e.doCommand(by: #selector(NSResponder.insertNewline(_:))); await h.spin()
+        }
+        #expect(await h.wait { field("nasnebian") != nil })
+        await type("ナスネビアン", into: try #require(field("nasnebian")))
+        #expect(h.document.script.segments[0].readings == [Reading(location: 6, length: 9, original: "nasnebian", reading: "ナスネビアン")])
+        let id = h.document.script.segments[0].id
+        #expect(await h.wait { h.document.conversions[id]?.converted == "nasneをナスネビアンにします。" })
+        #expect(h.texts == ["nasneをnasnebianにします。"], "台本の文章は変わらない")
+        #expect(h.editor("nasneをnasnebianにします。").textStorage?.attribute(.underlineColor, at: 6, effectiveRange: nil) as? NSColor == .systemOrange)
+        #expect(await h.wait { field("ナスネビアン") != nil })
+        await type("", into: try #require(field("ナスネビアン")))
+        #expect(h.document.script.segments[0].readings.isEmpty)
+        await h.close()
+    }
+
+    @Test func dictionaryIsSharedByAllSegments() async throws {
+        let h = try Harness([Segment(text: "nasneです。"), Segment(text: "nasneとnasnebian")])
+        await h.model.connect()
+        let d = h.model.addDictionary("共通")
+        h.model.register("nasne", as: "ナスネ", in: d); h.model.register("nasnebian", as: "ナスネビアン", in: d)
+        let ids = h.document.script.segments.map(\.id)
+        #expect(await h.wait { h.document.conversions[ids[1]]?.converted == "ナスネとナスネビアン" && h.document.conversions[ids[0]]?.converted == "ナスネです。" })
+        #expect(h.texts == ["nasneです。", "nasneとnasnebian"])
+        await h.close()
+    }
+
+    @Test func playbackFollowsSegments() async throws {
+        let h = try Harness([Segment(text: "一つ目です。"), Segment(text: "読まない。", enabled: false), Segment(text: "三つ目です。")])
+        let ids = h.document.script.segments.map(\.id)
+        var seen: [String] = []
+        h.model.playAll()
+        #expect(await h.wait { if let s = h.model.playback?.segmentID, seen.last != s { seen.append(s) }; return h.model.playback?.status.state == "finished" })
+        #expect(seen == [ids[0], ids[2]] && h.model.alert == nil)
+        // 続けて押しても、最後に押した再生だけが残る。
+        h.model.playAll(); h.model.playWholeSegment(ids[1]); h.model.playWholeSegment(ids[2])
+        #expect(await h.wait { h.model.playback?.isActive == true && h.model.playback?.ids == [ids[2]] })
+        h.model.togglePause()
+        #expect(await h.wait { h.model.playback?.status.state == "paused" })
+        h.model.stop()
+        #expect(await h.wait { h.model.playback == nil })
+        await h.close()
+    }
+
+    @Test func savingAndReopening() async throws {
+        let h = try Harness([Segment(text: "元の文章")])
+        h.document.editSegment(h.document.script.segments[0].id) { $0.text = "変えた文章"; $0.settings.rate = 1.3 }
+        let item = h.model.items[0]
+        #expect(h.model.isDirty(item) && h.model.save() && !h.model.isDirty(item))
+        let again = AppModel(defaults: UserDefaults(suiteName: h.suite)!, engine: h.model.engine)
+        #expect(again.current?.script == h.document.script && again.items.count == 1, "次に起動したとき、最後の台本が開く")
+        try FileManager.default.removeItem(at: item.url!)
+        let missing = AppModel(defaults: UserDefaults(suiteName: h.suite)!, engine: h.model.engine)
+        let gone = try #require(missing.items.first { $0.url != nil })
+        #expect(missing.isMissing(gone) && missing.current?.isEmpty == true)
+        missing.open(gone.id)
+        #expect(missing.alert != nil)
+        await h.close()
+    }
+
+    /// 一部分だけの試聴と書き出しに渡す文章。前後につながる語は、辞書で勝手に変わらないようにする。
+    @Test func selectedPartKeepsItsReading() async throws {
+        let h = try Harness([Segment(text: "nasneとnasnebian")])
+        await h.model.connect()
+        let d = h.model.addDictionary("共通"); h.model.register("nasne", as: "ナスネ", in: d); await h.model.saveDictionaries()
+        _ = await h.focus("nasneとnasnebian", 6, 5)
+        #expect(try await h.model.selectedParts(of: h.document).map { [$0.text, $0.readings.first?.reading] } == [["nasne", "nasne"]])
+        _ = await h.focus("nasneとnasnebian", 0, 6)
+        #expect(try await h.model.selectedParts(of: h.document).map { [$0.text, $0.readings.first?.reading] } == [["nasneと", "ナスネ"]])
+        await h.close()
+    }
+
+    @Test func reorderingAndDeleting() async throws {
+        let h = try Harness(["a", "b", "c", "d"].map { Segment(id: $0, text: $0) })
+        h.document.move("a", before: "c"); #expect(h.texts == ["b", "c", "a", "d"])
+        h.document.move("d", before: "b"); #expect(h.texts == ["d", "b", "c", "a"])
+        h.document.selectedIDs = ["b", "c"]
+        h.document.moveSelected(by: 1); #expect(h.texts == ["d", "a", "b", "c"])
+        h.document.moveSelected(by: 1); #expect(h.texts == ["d", "a", "b", "c"])
+        h.document.moveSelected(by: -1); #expect(h.texts == ["d", "b", "c", "a"])
+        h.document.deleteSelected(); #expect(h.texts == ["d", "a"] && h.document.selectedIDs == ["a"])
+        h.document.selectedIDs = ["d", "a"]; h.document.deleteSelected(); #expect(h.texts == [""])
+        await h.close()
+    }
+}

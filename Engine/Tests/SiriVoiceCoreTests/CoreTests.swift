@@ -69,6 +69,31 @@ private func convert(_ text: String, _ rules: [DictionaryRule]) throws -> String
         #expect(try c.convert(text, readings: [Reading(location: 0, length: 5, reading: "nasne")]).hasPrefix("nasneを"))
         #expect(try c.convert(text, readings: [Reading(location: 0, length: 6, reading: "")]).hasPrefix("ナスネbian"))
     }
+    private func pieces(_ text: String, _ ranges: [(Int, Int)], readings: [Reading] = [], silence: Double? = nil) throws -> [TextConverter.Piece] {
+        let c = try TextConverter([PronunciationDictionary(id: "d", rules: [DictionaryRule(from: "API Gateway", to: "ゲート")])])
+        return try c.pieces(text, readings: readings, ranges: ranges.map { SpeechRange(location: $0.0, length: $0.1, settings: SpeechSettings(rate: 2, postSilence: silence)) })
+    }
+    @Test func rangesSplitAfterConversion() throws {
+        #expect(try pieces("今日はとても良い。", [(3, 3)]).map(\.text) == ["今日は", "とても", "良い。"])
+        #expect(try pieces("今日はとても良い。", [(3, 3)]).map(\.settings.rate) == [nil, 2, nil])
+        #expect(try pieces("abc", []).map(\.text) == ["abc"])
+        #expect(try pieces("", []).map(\.text) == [""])
+        // 置き換えた語は途中で分けない。範囲が語の一部だけでも、語全体に設定が効く。
+        #expect(try pieces("このAPI Gatewayです", [(2, 3)]).map(\.text) == ["この", "ゲート", "です"])
+        #expect(try pieces("このAPI Gatewayです", [(6, 8)]).map(\.text) == ["この", "ゲートで", "す"])
+        #expect(try pieces("このAPI Gatewayです", [(0, 4), (5, 2)]).map(\.settings.rate) == [2, nil])
+    }
+    @Test func punctuationStaysWithItsWord() throws {
+        #expect(try pieces("本当に行く？", [(3, 2)]).map(\.text) == ["本当に", "行く？"])
+        #expect(try pieces("「はい」と", [(1, 2)]).map(\.text) == ["「はい」", "と"])
+        #expect(try pieces("行く？って", [(0, 2)]).map(\.text) == ["行く？", "って"])
+        let comma = try pieces("まず、次に", [(2, 1)], silence: 1.5)
+        #expect(comma.map(\.text) == ["まず、", "次に"] && comma[0].settings.postSilence == 1.5)
+        #expect(try pieces("……", [(0, 1)]).map(\.text) == ["……"])
+    }
+    @Test func invalidRangesAreRejected() {
+        for r in [[(-1, 1)], [(0, 0)], [(0, 9)], [(0, 2), (1, 1)], [(Int.max, Int.max)]] { #expect(throws: EngineError.self) { try pieces("abc", r) } }
+    }
     @Test func previewWordsCanBeSentBack() throws {
         let c = try TextConverter([]), text = "foobarとnasnebianを東京で使う。"
         let fixes = try c.preview(text).words.filter { ["foobar", "nasnebian"].contains($0.original) }

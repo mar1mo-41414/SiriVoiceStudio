@@ -85,9 +85,18 @@ public final class Player: @unchecked Sendable {
         public var id: String?
         public var state: State = .idle
         public var position: Double = 0
+        /// 今読んでいる区間の番号(0 から)。
+        public var segment: Int?
         public var error: String?
     }
-    private final class Job { let id = UUID().uuidString.lowercased(), cancel = CancelToken(), sink: PlaybackSink; init(_ s: PlaybackSink) { sink = s } }
+    private final class Job: @unchecked Sendable {
+        let id = UUID().uuidString.lowercased(), cancel = CancelToken(), sink: PlaybackSink
+        private let lock = NSLock()
+        private var starts: [Double] = []
+        init(_ s: PlaybackSink) { sink = s }
+        func segmentStarted(at seconds: Double) { lock.withLock { starts.append(seconds) } }
+        func segment(at position: Double) -> Int? { lock.withLock { starts.lastIndex { $0 <= position } } }
+    }
     private let lock = NSLock()
     private let synthesizer: Synthesizer
     private var job: Job?, last = Status()
@@ -101,7 +110,7 @@ public final class Player: @unchecked Sendable {
         Thread.detachNewThread { [self] in
             var state = State.finished, message: String?
             do {
-                try synthesizer.render(request, to: new.sink, cancel: new.cancel)
+                try synthesizer.render(request, to: new.sink, cancel: new.cancel) { _, start in new.segmentStarted(at: start) }
                 try new.sink.finish(new.cancel)
             } catch let e {
                 state = (e as? EngineError)?.code == .cancelled ? .stopped : .failed
@@ -120,7 +129,7 @@ public final class Player: @unchecked Sendable {
     public var status: Status {
         lock.withLock {
             guard let job else { return last }
-            var s = last; s.position = job.sink.playedSeconds; return s
+            var s = last; s.position = job.sink.playedSeconds; s.segment = job.segment(at: s.position); return s
         }
     }
     private func current() throws -> Job {

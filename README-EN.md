@@ -3,7 +3,7 @@
 [日本語版 README →](README.md)
 
 Reads arbitrary text aloud, or saves it as audio, using the voices macOS Siri itself uses.
-The default voice is `sakura` (Japanese Siri "Voice 2"). The engine (CLI and local HTTP API) is ready; the GUI app has not been started.
+The default voice is `sakura` (Japanese Siri "Voice 2"). It consists of an engine (CLI and local HTTP API) and a separate GUI app that drives the engine through that API.
 
 ## Requirements
 
@@ -11,7 +11,15 @@ The default voice is `sakura` (Japanese Siri "Voice 2"). The engine (CLI and loc
 - Xcode with the macOS 27 SDK
 - A Siri voice installed through System Settings
 
-## Usage
+## App
+
+```bash
+Studio/scripts/build_app.sh
+```
+
+This creates `Studio/build/SiriVoice Studio.app` with the engine bundled. Edit a script sentence by sentence, change speed, pitch, volume, silence and pronunciation per sentence or per selected characters, preview, and export WAV files.
+
+## Engine
 
 The executable is `Engine/.build/release/sirivoice`, written as `sirivoice` below.
 
@@ -25,4 +33,4 @@ curl -s http://127.0.0.1:47820/v1/synthesize -H 'Content-Type: application/json'
 The engine is not a resident service: it exits after 300 idle seconds or on `POST /v1/shutdown`.
 It relies on a private macOS API and may break with any macOS update.
 
-See the [engine specification](docs/engine.md) (Japanese).
+See the [app guide](docs/studio.md) and the [engine specification](docs/engine.md) (both in Japanese).
