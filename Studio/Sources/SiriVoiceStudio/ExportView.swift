@@ -12,7 +12,7 @@ struct ExportView: View {
     @State private var scope = Scope.all
     @State private var mode = Mode.joined
     @State private var name = ""
-    @State private var folder: URL?
+    @State private var folder = AppModel.StartFolder()
     @State private var progress: Double?
     @State private var task: Task<Void, Never>?
     @State private var message: String?
@@ -33,8 +33,11 @@ struct ExportView: View {
                 Picker("書き出す部分", selection: $scope) { Text("台本全体").tag(Scope.all); Text(selectionLabel).tag(Scope.selection) }.pickerStyle(.inline)
                 Picker("ファイルの分け方", selection: $mode) { Text("1 つにつなぐ").tag(Mode.joined); Text("文章ごとに分ける").tag(Mode.separate); Text("両方").tag(Mode.both) }.pickerStyle(.inline)
                 TextField("ファイル名", text: $name)
-                LabeledContent("保存先") {
-                    HStack { Text(folder?.path(percentEncoded: false) ?? "未選択").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary); Button("選択…", action: chooseFolder) }
+                LabeledContent {
+                    HStack { Text(folder.url.map(AppModel.displayPath) ?? "未選択").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(folder.url?.path ?? ""); Button("選択…", action: chooseFolder) }
+                } label: {
+                    Text("保存先")
+                    if let missing = folder.missing { Text("設定した「\(AppModel.displayPath(missing))」が見つかりません").foregroundStyle(.orange) }
                 }
             }
             .formStyle(.grouped).disabled(progress != nil)
@@ -54,20 +57,19 @@ struct ExportView: View {
         .interactiveDismissDisabled(progress != nil)
         .onAppear {
             name = document.script.title
-            folder = UserDefaults.standard.url(forKey: "exportFolder").flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil } ?? document.url?.deletingLastPathComponent()
+            folder = model.exportFolder(for: document)
             if case .range = document.target { scope = .selection }
         }
+        .onChange(of: model.folders[.audio]) { folder = model.exportFolder(for: document) }
     }
 
     private func chooseFolder() {
-        let p = NSOpenPanel()
-        p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true; p.prompt = "選択"; p.directoryURL = folder
-        if p.runModal() == .OK, let url = p.url { folder = url; UserDefaults.standard.set(url, forKey: "exportFolder") }
+        if let url = AppModel.chooseFolder(from: folder.url) { folder = .init(url: url); model.rememberExportFolder(url) }
     }
 
     private func export() {
-        if folder == nil { chooseFolder() }
-        guard let folder else { return }
+        if folder.url == nil { chooseFolder() }
+        guard let folder = folder.url else { return }
         let base = ExportNaming.sanitize(name), script = document.script
         progress = 0; message = nil; failed = false; results = []; model.isExporting = true
         task = Task {

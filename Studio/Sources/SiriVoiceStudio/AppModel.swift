@@ -23,6 +23,9 @@ import UniformTypeIdentifiers
     var exportShown = false
     var autoPreview: Bool { didSet { defaults.set(autoPreview, forKey: "autoPreview") } }
 
+    /// 設定で決めた、ふだんの保存先。
+    private(set) var folders: [FolderKind: URL] = [:]
+
     private(set) var playback: Playback?
     private var playTask: Task<Void, Never>?
 
@@ -42,6 +45,7 @@ import UniformTypeIdentifiers
         let bundled = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/sirivoice")
         engine = custom ?? EngineClient(executable: env["SIRIVOICE_ENGINE"].map { URL(fileURLWithPath: $0) } ?? bundled, dataDirectory: env["SIRIVOICE_DATA_DIR"])
         autoPreview = defaults.bool(forKey: "autoPreview")
+        for kind in FolderKind.allCases { folders[kind] = defaults.string(forKey: kind.key).map { URL(fileURLWithPath: $0, isDirectory: true) } }
         items = (defaults.array(forKey: "scripts") as? [[String: String]] ?? []).compactMap { d in
             guard let path = d["path"] else { return nil }
             return Item(id: UUID(), url: URL(fileURLWithPath: path), title: d["title"] ?? "")
@@ -115,7 +119,9 @@ import UniformTypeIdentifiers
             let p = NSSavePanel()
             p.allowedContentTypes = Array(Self.scriptTypes.prefix(1))
             p.nameFieldStringValue = ExportNaming.sanitize(d.script.title) + "." + Script.fileExtension
-            if let dir = d.url?.deletingLastPathComponent() { p.directoryURL = dir }
+            let start = saveFolder(for: d)
+            p.directoryURL = start.url
+            if let missing = start.missing { p.message = "設定した保存先「\(Self.displayPath(missing))」が見つかりません。保存する場所を選んでください。" }
             guard p.runModal() == .OK, let chosen = p.url else { return false }
             url = chosen
         }
@@ -152,6 +158,48 @@ import UniformTypeIdentifiers
     }
     /// 数値欄などで入力中の値を確定させる。
     private func endTextEditing() { for w in NSApp.windows where (w.firstResponder as? NSTextView)?.isFieldEditor == true { w.makeFirstResponder(nil) } }
+
+    // MARK: 保存先
+
+    enum FolderKind: String, CaseIterable, Identifiable {
+        case script, audio
+        var id: Self { self }
+        var title: String { self == .script ? "台本" : "音声" }
+        fileprivate var key: String { rawValue + "Folder" }
+    }
+    /// 保存や書き出しの画面で、最初に開く場所。
+    struct StartFolder: Equatable {
+        var url: URL?
+        /// 設定した保存先が無くなっているとき、その場所。
+        var missing: URL?
+    }
+    func setFolder(_ kind: FolderKind, _ url: URL?) {
+        folders[kind] = url
+        defaults.set(url?.path, forKey: kind.key)
+    }
+    func saveFolder(for d: Document) -> StartFolder {
+        let beside = d.url?.deletingLastPathComponent()
+        guard let fixed = folders[.script] else { return StartFolder(url: beside) }
+        return Self.isFolder(fixed) ? StartFolder(url: fixed) : StartFolder(url: beside, missing: fixed)
+    }
+    /// 書き出しは場所を確かめる画面を挟まないので、設定した保存先が無いときは、別の場所に決めずに選んでもらう。
+    func exportFolder(for d: Document) -> StartFolder {
+        if let fixed = folders[.audio] { return Self.isFolder(fixed) ? StartFolder(url: fixed) : StartFolder(missing: fixed) }
+        return StartFolder(url: defaults.url(forKey: "exportFolder").flatMap { Self.isFolder($0) ? $0 : nil } ?? d.url?.deletingLastPathComponent())
+    }
+    /// 書き出しの画面で選んだ場所を覚える。設定した保存先は変えない。
+    func rememberExportFolder(_ url: URL) { defaults.set(url, forKey: "exportFolder") }
+
+    static func isFolder(_ url: URL) -> Bool {
+        var directory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &directory) && directory.boolValue
+    }
+    static func displayPath(_ url: URL) -> String { (url.path as NSString).abbreviatingWithTildeInPath }
+    static func chooseFolder(from start: URL?) -> URL? {
+        let p = NSOpenPanel()
+        p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true; p.prompt = "選択"; p.directoryURL = start
+        return p.runModal() == .OK ? p.url : nil
+    }
 
     // MARK: エンジン
 

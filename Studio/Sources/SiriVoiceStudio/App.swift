@@ -40,6 +40,8 @@ import SwiftUI
         }
         .defaultSize(width: 860, height: 520)
         .keyboardShortcut("d", modifiers: [.command, .option])
+
+        Settings { SettingsView().environment(delegate.model) }
     }
 }
 
@@ -51,7 +53,9 @@ struct StudioCommands: Commands {
     /// 辞書や数値欄を編集しているときは、その欄の取り消しを優先する。
     private func undo(_ redo: Bool) {
         if let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.isFieldEditor, let m = field.undoManager, redo ? m.canRedo : m.canUndo { redo ? m.redo() : m.undo(); return }
-        guard NSApp.keyWindow?.identifier?.rawValue.contains("dictionary") != true else { return }
+        // 辞書や設定の画面が手前にあるときに、見えていない台本を変えない。
+        let window = NSApp.keyWindow?.identifier?.rawValue ?? ""
+        guard !window.contains("dictionary"), !window.contains("Settings") else { return }
         redo ? document?.redo() : document?.undo()
     }
 

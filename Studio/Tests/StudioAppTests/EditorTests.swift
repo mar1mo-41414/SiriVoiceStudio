@@ -245,6 +245,40 @@ import Testing
         await h.close()
     }
 
+    /// 設定した保存先は、台本と音声で別々に効き、書き出しの画面で別の場所を選んでも変わらない。
+    @Test func defaultFolders() async throws {
+        let h = try Harness([Segment(text: "文章")]), m = h.model, beside = h.document.url!.deletingLastPathComponent()
+        func make(_ name: String) throws -> URL { let u = h.folder.appendingPathComponent(name, isDirectory: true); try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u }
+        func path(_ s: AppModel.StartFolder) -> String? { s.url?.standardizedFileURL.path }
+        let scripts = try make("台本 置き場"), audio = try make("音声"), other = try make("別の場所")
+        let unsaved = SiriVoiceStudio.Document(id: UUID(), script: Script(), url: nil)
+
+        #expect(m.folders.isEmpty && path(m.saveFolder(for: h.document)) == beside.path && path(m.exportFolder(for: h.document)) == beside.path, "指定なしなら台本のある場所")
+        #expect(m.saveFolder(for: unsaved) == .init() && m.exportFolder(for: unsaved) == .init())
+        m.rememberExportFolder(other)
+        #expect(path(m.exportFolder(for: unsaved)) == other.path, "指定なしなら前回書き出した場所")
+
+        m.setFolder(.script, scripts)
+        #expect(path(m.saveFolder(for: unsaved)) == scripts.path && path(m.saveFolder(for: h.document)) == scripts.path)
+        #expect(path(m.exportFolder(for: unsaved)) == other.path, "台本の設定は音声に影響しない")
+        m.setFolder(.audio, audio); m.rememberExportFolder(other)
+        #expect(path(m.exportFolder(for: unsaved)) == audio.path, "書き出しの画面で別の場所を選んでも、次は設定した場所に戻る")
+
+        let again = AppModel(defaults: UserDefaults(suiteName: h.suite)!, engine: m.engine)
+        #expect(path(again.saveFolder(for: unsaved)) == scripts.path && path(again.exportFolder(for: unsaved)) == audio.path, "次の起動でも残る")
+
+        try FileManager.default.removeItem(at: scripts); try FileManager.default.removeItem(at: audio)
+        #expect(m.saveFolder(for: h.document).missing?.path == scripts.path && path(m.saveFolder(for: h.document)) == beside.path)
+        #expect(m.exportFolder(for: h.document).missing?.path == audio.path && m.exportFolder(for: h.document).url == nil, "無くなっていたら、勝手に別の場所へ書き出さない")
+        try Data().write(to: audio)
+        #expect(m.exportFolder(for: h.document).url == nil, "同じ名前のファイルはフォルダとして扱わない")
+
+        m.setFolder(.script, nil); m.setFolder(.audio, nil)
+        #expect(AppModel(defaults: UserDefaults(suiteName: h.suite)!, engine: m.engine).folders.isEmpty)
+        #expect(m.saveFolder(for: h.document).missing == nil && path(m.exportFolder(for: h.document)) == other.path)
+        await h.close()
+    }
+
     /// 一部分だけの試聴と書き出しに渡す文章。前後につながる語は、辞書で勝手に変わらないようにする。
     @Test func selectedPartKeepsItsReading() async throws {
         let h = try Harness([Segment(text: "nasneとnasnebian")])
