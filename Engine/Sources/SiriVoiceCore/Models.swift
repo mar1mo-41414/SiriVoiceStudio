@@ -1,10 +1,11 @@
 import Foundation
 
 public enum Engine {
-    public static let version = "0.5.1"
+    public static let version = "0.5.2"
     public static let sampleRate = 48_000
     public static let defaultVoice = "sakura"
     public static let defaultLanguage = "ja-JP"
+    public static let noVoicesMessage = "Siri 音声が導入されていません。システム設定の Siri で声を選び、ダウンロードが終わるまで待ってください(インターネット接続が必要です)"
 }
 
 /// 利用者に見せるエラー。`code` は API の利用側が判別に使う固定の文字列。

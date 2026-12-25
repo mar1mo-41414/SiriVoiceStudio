@@ -117,7 +117,7 @@ public final class APIServer: @unchecked Sendable {
     }
     private func status() -> Status {
         var problem: String?
-        do { if try synthesizer.voices().isEmpty { problem = "Siri 音声が導入されていません" } } catch { problem = error.localizedDescription }
+        do { if try synthesizer.voices().isEmpty { problem = Engine.noVoicesMessage } } catch { problem = error.localizedDescription }
         return Status(available: problem == nil, problem: problem, uptime: Date().timeIntervalSince(started), idleTimeout: idleTimeout,
                       syntheses: lock.withLock { syntheses.values.map { Progress(segment: $0.segment, segments: $0.segments) } }, playback: player.status)
     }

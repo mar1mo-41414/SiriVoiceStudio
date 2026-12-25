@@ -2,6 +2,25 @@ import AVFoundation
 import Foundation
 @preconcurrency import SiriTTSService
 
+/// 声の一覧を 30 秒だけ覚える。声を入れたらすぐ使えるよう、空の一覧は覚えず、探した声が無いときは 1 回だけ取り直す。
+final class VoiceList<Voice>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: (voices: [Voice], at: Date)?
+
+    func clear() { lock.withLock { kept = nil } }
+    func all(_ fetch: () throws -> [Voice]) rethrows -> [Voice] {
+        if let k = lock.withLock({ kept }), Date().timeIntervalSince(k.at) < 30 { return k.voices }
+        let voices = try fetch()
+        lock.withLock { kept = voices.isEmpty ? nil : (voices, Date()) }
+        return voices
+    }
+    func find(_ fetch: () throws -> [Voice], _ pick: ([Voice]) -> Voice?) rethrows -> Voice? {
+        if let voice = pick(try all(fetch)) { return voice }
+        clear()
+        return pick(try all(fetch))
+    }
+}
+
 /// 非公開 API に触れる唯一の場所。macOS の更新で壊れたら、このファイルと PrivateInterfaces だけを直す。
 final class SiriBackend: @unchecked Sendable {
     private static let framework = "/System/Library/PrivateFrameworks/SiriTTSService.framework/SiriTTSService"
@@ -34,7 +53,7 @@ final class SiriBackend: @unchecked Sendable {
 
     private let lock = NSLock()
     private var session: DaemonSession?
-    private var cached: (voices: [SynthesisVoice], at: Date)?
+    private let list = VoiceList<SynthesisVoice>()
     /// デーモンへの合成要求は 1 つずつ行う。
     private let turn = DispatchSemaphore(value: 1)
 
@@ -51,10 +70,9 @@ final class SiriBackend: @unchecked Sendable {
             return s
         }
     }
-    private func reset() { lock.withLock { session = nil; cached = nil } }
+    private func reset() { lock.withLock { session = nil }; list.clear() }
 
-    private func nativeVoices() throws -> [SynthesisVoice] {
-        if let c = lock.withLock({ cached }), Date().timeIntervalSince(c.at) < 30 { return c.voices }
+    private func fetchVoices() throws -> [SynthesisVoice] {
         final class Reply: @unchecked Sendable { let lock = NSLock(); var voices: [SynthesisVoice] = [] }
         let session = try connect(), reply = Reply(), done = DispatchSemaphore(value: 0)
         session.downloadedVoices(matching: nil) { v in reply.lock.withLock { reply.voices = v }; done.signal() }
@@ -64,12 +82,12 @@ final class SiriBackend: @unchecked Sendable {
         }
         // 表現型音声(fmvoice)は英語専用で、Apple のツールを名乗らないと使えないため対象外とする。
         let voices = reply.lock.withLock { reply.voices }.filter { !$0.assetKey.contains(":fmvoice:") }
-        lock.withLock { cached = (voices, Date()) }
+        if voices.isEmpty { reset() }  // 声が無かったときの接続は使い回さず、次は最初から調べ直す。
         return voices
     }
 
     func voices() throws -> [VoiceInfo] {
-        try nativeVoices().map {
+        try list.all(fetchVoices).map {
             VoiceInfo(id: $0.assetKey, name: $0.name ?? $0.assetKey, language: $0.language, version: $0.version,
                       isDefault: $0.language == Engine.defaultLanguage && $0.name?.lowercased() == Engine.defaultVoice)
         }.sorted { ($0.language, $0.name, $0.version) < ($1.language, $1.name, $1.version) }
@@ -78,11 +96,13 @@ final class SiriBackend: @unchecked Sendable {
     /// 名前か ID で音声を選ぶ。見つからないときに別の声で代用することはない。
     func resolveVoice(name: String?, language: String?) throws -> SynthesisVoice {
         let wanted = name ?? Engine.defaultVoice
-        let all = try nativeVoices()
-        if let exact = all.first(where: { $0.assetKey == wanted }) { return exact }
-        let named = all.filter { $0.name?.caseInsensitiveCompare(wanted) == .orderedSame && (language == nil || $0.language == language) }
-        let preferred = named.filter { $0.language == Engine.defaultLanguage }
-        guard let voice = (preferred.isEmpty ? named : preferred).max(by: { $0.version < $1.version }) else {
+        let voice = try list.find(fetchVoices) { all in
+            if let exact = all.first(where: { $0.assetKey == wanted }) { return exact }
+            let named = all.filter { $0.name?.caseInsensitiveCompare(wanted) == .orderedSame && (language == nil || $0.language == language) }
+            let preferred = named.filter { $0.language == Engine.defaultLanguage }
+            return (preferred.isEmpty ? named : preferred).max { $0.version < $1.version }
+        }
+        guard let voice else {
             throw EngineError(.voiceNotFound, "導入済みの Siri 音声に「\(wanted)」\(language.map { "(\($0))" } ?? "")がありません。システム設定の Siri で音声を導入してください")
         }
         return voice

@@ -3,5 +3,5 @@
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>si.f5.markun.sirivoice</string>
   <key>CFBundleName</key><string>sirivoice</string>
-  <key>CFBundleVersion</key><string>0.5.1</string>
+  <key>CFBundleVersion</key><string>0.5.2</string>
 </dict></plist>

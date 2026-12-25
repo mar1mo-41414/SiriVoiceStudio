@@ -165,7 +165,7 @@ do {
         let json = args == ["--json"]
         if !json, let a = args.first { unknown(a) }
         let voices = try synthesizer.voices()
-        if voices.isEmpty { note("Siri 音声が導入されていません。システム設定の Siri で音声を導入してください") }
+        if voices.isEmpty { note(Engine.noVoicesMessage) }
         if json { try printJSON(voices) } else { for v in voices { print("\(v.name)\t\(v.language)\tv\(v.version)\t\(v.id)\(v.isDefault ? "\t(既定)" : "")") } }
     case "synth": try synth()
     case "dict": try dict()

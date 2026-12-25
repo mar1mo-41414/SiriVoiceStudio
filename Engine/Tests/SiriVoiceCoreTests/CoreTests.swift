@@ -240,3 +240,20 @@ private func convert(_ text: String, _ rules: [DictionaryRule]) throws -> String
         #expect(r(["host": "localhost:5", "origin": "https://evil.example"]) != nil)
     }
 }
+
+@Suite struct VoiceListTests {
+    /// 声を入れたら、30 秒待たずに次の要求から使えること。
+    @Test func newVoicesAppearImmediately() {
+        let list = VoiceList<String>()
+        var installed: [String] = [], fetches = 0
+        func fetch() -> [String] { fetches += 1; return installed }
+        func find(_ name: String) -> String? { list.find(fetch) { $0.first { $0 == name } } }
+        #expect(list.all(fetch).isEmpty)
+        installed = ["hattori"]
+        #expect(list.all(fetch) == ["hattori"] && find("sakura") == nil)
+        installed = ["hattori", "sakura"]
+        #expect(find("sakura") == "sakura")
+        fetches = 0
+        #expect(list.all(fetch).count == 2 && find("hattori") == "hattori" && fetches == 0)
+    }
+}
