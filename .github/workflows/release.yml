@@ -1,0 +1,45 @@
+name: Release
+
+# v1.2.3 の形のタグを push すると、アプリを組み立てて Releases に載せる。
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: xcode-27 # 組み立てに macOS 27 SDK が必要
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: タグとアプリの版が同じか確かめる
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Studio/Resources/Info.plist)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::タグ $GITHUB_REF_NAME と、アプリの版 $version が違います"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # GitHub の実行環境には Siri の声が無いので、声を使わないテストだけを行う。
+      - name: テスト
+        run: |
+          swift test --package-path Engine
+          swift test --package-path Studio --filter StudioCoreTests --skip EngineClientTests
+
+      - name: 組み立て
+        run: |
+          Studio/scripts/build_app.sh
+          "Studio/build/SiriVoice Studio.app/Contents/Helpers/sirivoice" --version
+          ditto -c -k --sequesterRsrc --keepParent "Studio/build/SiriVoice Studio.app" "SiriVoice-Studio-$VERSION.zip"
+
+      - name: Releases に載せる
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "SiriVoice-Studio-$VERSION.zip" \
+            --verify-tag --title "SiriVoice Studio $VERSION" \
+            --notes-file .github/release-notes.md --generate-notes

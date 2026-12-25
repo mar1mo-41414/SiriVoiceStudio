@@ -2,35 +2,68 @@
 
 [日本語版 README →](README.md)
 
-Reads arbitrary text aloud, or saves it as audio, using the voices macOS Siri itself uses.
-The default voice is `sakura` (Japanese Siri "Voice 2"). It consists of an engine (CLI and local HTTP API) and a separate GUI app that drives the engine through that API.
+A Mac app that reads your text aloud, and saves it as WAV files, using the voices macOS Siri itself uses.
+The default voice is `sakura` (Japanese Siri "Voice 2"). The user interface is in Japanese.
+
+![The editor: one sentence per line, with sliders and per-word readings on the right](docs/images/main.jpg)
+
+- Set speed, pitch, volume and silence per sentence, or for selected characters only
+- Fix pronunciation with a dictionary, or at a single spot
+- Set the gap between lines, or insert lines that just wait for a number of seconds
+- Create a script from a plain text file with one sentence per line
+- Use it from the command line or from other programs
 
 ## Requirements
 
-- Apple silicon Mac (verified on macOS 27)
-- Xcode with the macOS 27 SDK
+- Apple silicon Mac (macOS 27)
 - A Siri voice installed through System Settings
 
-## App
+## Download
+
+Get `SiriVoice-Studio-x.y.z.zip` from [Releases](https://github.com/mar1mo-41414/SiriVoiceStudio/releases/latest), unzip it, and move `SiriVoice Studio.app` to your Applications folder.
+
+> [!WARNING]
+> **This app is unsigned.** It is not signed with an Apple Developer certificate and not notarized, so macOS blocks it the first time you open it. Do one of the following:
+>
+> - Try to open it once, dismiss the warning, then press "Open Anyway" near the bottom of System Settings > Privacy & Security
+> - Run `xattr -dr com.apple.quarantine "/Applications/SiriVoice Studio.app"` in Terminal
+>
+> Apple has not verified where this app comes from. If that worries you, [build it from source](#build-from-source).
+
+## Usage
+
+1. Open the app and type your text. Return starts the next line.
+2. Adjust the voice with the sliders on the right, and preview a line with its play button.
+3. Export to WAV with the share button (⌘E).
+
+The command-line tool `sirivoice` is inside the app, at `SiriVoice Studio.app/Contents/Helpers/sirivoice`.
+
+```bash
+sirivoice synth -o hello.wav "こんにちは。"
+```
+
+`sirivoice serve` starts a local HTTP API that only accepts connections from the same Mac.
+
+```bash
+curl -s http://127.0.0.1:47820/v1/synthesize -H 'Content-Type: application/json' -d '{"text":"こんにちは。"}' -o hello.wav
+```
+
+See the [user manual](docs/manual.md) and the [engine API guide](docs/api.md) (both in Japanese).
+
+## Build from source
+
+Requires Xcode with the macOS 27 SDK.
 
 ```bash
 Studio/scripts/build_app.sh
 ```
 
-This creates `Studio/build/SiriVoice Studio.app` with the engine bundled. Edit a script sentence by sentence, change speed, pitch, volume, silence and pronunciation per sentence or per selected characters, set the gap between lines, insert lines that just wait for a given number of seconds, preview, and export WAV files. You can also create a script from a plain text file with one sentence per line (File menu, ⇧⌘O).
+This creates `Studio/build/SiriVoice Studio.app`.
 
-## Engine
+## Notes
 
-The executable is `Engine/.build/release/sirivoice`, written as `sirivoice` below.
-
-```bash
-swift build -c release --package-path Engine
-sirivoice synth -o hello.wav "こんにちは。"
-sirivoice serve
-curl -s http://127.0.0.1:47820/v1/synthesize -H 'Content-Type: application/json' -d '{"text":"こんにちは。"}' -o hello.wav
-```
-
-The engine is not a resident service: it exits after 300 idle seconds or on `POST /v1/shutdown`.
-It relies on a private macOS API and may break with any macOS update.
-
-See the [user manual](docs/manual.md) and the [engine API guide](docs/api.md) (both in Japanese).
+- This is an unofficial personal project, not affiliated with Apple. Siri and macOS are trademarks of Apple Inc.
+- It relies on a private macOS API and may break with any macOS update.
+- **Your use of the generated audio is subject to the macOS software license agreement.** It limits the voices included in macOS to personal, non-commercial use, and does not allow publishing or redistributing the recordings.
+- No voice data is included. The app uses the Siri voices already installed on your Mac.
+- [Third-party notices](docs/THIRD-PARTY-NOTICES.md)

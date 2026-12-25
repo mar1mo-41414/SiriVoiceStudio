@@ -26,7 +26,7 @@ SiriVoice Engine は、macOS の Siri の声で文章を読み上げるエンジ
 エンジンの実行ファイルは `sirivoice` という 1 つのファイルです。次のどちらでも使えます。
 
 - アプリに入っているもの: `SiriVoice Studio.app/Contents/Helpers/sirivoice`
-- 自分でビルドしたもの: `swift build -c release --package-path Engine` を実行すると `Engine/.build/release/sirivoice` にできる
+- 自分でビルドしたもの(プロジェクトのフォルダで行う): `swift build -c release --package-path Engine` を実行すると `Engine/.build/release/sirivoice` にできる
 
 以下では、実行ファイルを `sirivoice` と書きます。
 
@@ -765,6 +765,7 @@ API と同じ JSON は、`--request` で渡せます。詳しくは [全体の�
 ## 15. 制限と注意
 
 - **非公開の仕組みを使っています。** macOS の更新で、予告なく使えなくなる可能性があります。動作を確認したのは macOS 27 だけです。
+- **作った音声の使いみちは、macOS の使用許諾契約に従ってください。** 詳しくは [全体の説明書](manual.md#16-制限と注意) にあります。
 - **合成は 1 つずつ進みます。** 同時に要求を送っても受け付けますが、交互に処理するので、全体が速くなるわけではありません。
 - **同じ要求でも、毎回まったく同じ音声にはなりません。** 長さや抑揚がわずかに変わります。
 - **英単語や固有名詞は、読み間違えることがあります。** 辞書か `readings` で直してください。
