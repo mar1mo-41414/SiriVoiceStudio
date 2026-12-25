@@ -41,25 +41,35 @@ import SwiftUI
         .defaultSize(width: 860, height: 520)
         .keyboardShortcut("d", modifiers: [.command, .option])
 
+        Window("SiriVoice Studio ヘルプ", id: "help") { HelpView() }
+            .windowResizability(.contentSize)
+            .defaultPosition(.center)
+            .restorationBehavior(.disabled)
+            .commandsRemoved()  // 「ヘルプ」メニューから開くので、「ウインドウ」メニューには出さない。
+
         Settings { SettingsView().environment(delegate.model) }
     }
 }
 
 struct StudioCommands: Commands {
     let model: AppModel
+    @Environment(\.openWindow) private var openWindow
     private var document: Document? { model.current }
     private var hasSelection: Bool { document?.selectedIDs.isEmpty == false }
 
     /// 辞書や数値欄を編集しているときは、その欄の取り消しを優先する。
     private func undo(_ redo: Bool) {
         if let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.isFieldEditor, let m = field.undoManager, redo ? m.canRedo : m.canUndo { redo ? m.redo() : m.undo(); return }
-        // 辞書や設定の画面が手前にあるときに、見えていない台本を変えない。
+        // 辞書・設定・ヘルプの画面が手前にあるときに、見えていない台本を変えない。
         let window = NSApp.keyWindow?.identifier?.rawValue ?? ""
-        guard !window.contains("dictionary"), !window.contains("Settings") else { return }
+        guard !window.contains("dictionary"), !window.contains("Settings"), !window.contains("help") else { return }
         redo ? document?.redo() : document?.undo()
     }
 
     var body: some Commands {
+        CommandGroup(replacing: .help) {
+            Button("SiriVoice Studio ヘルプ") { openWindow(id: "help") }.keyboardShortcut("?")
+        }
         CommandGroup(replacing: .newItem) {
             Button("新規台本") { model.newScript() }.keyboardShortcut("n")
             Button("開く…") { model.showOpenPanel() }.keyboardShortcut("o")

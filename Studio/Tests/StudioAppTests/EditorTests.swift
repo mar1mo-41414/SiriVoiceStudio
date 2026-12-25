@@ -394,4 +394,25 @@ import Testing
         h.document.selectedIDs = ["d", "a"]; h.document.deleteSelected(); #expect(h.texts == [""])
         await h.close()
     }
+
+    /// ヘルプ画面のボタンを押すと、説明書と GitHub が開くこと。ブラウザは開かず、行き先だけを受け取る。
+    @Test func helpLinks() async throws {
+        _ = NSApplication.shared
+        final class Opened { var urls: [URL] = [] }
+        let opened = Opened()
+        let view = NSHostingView(rootView: HelpView().environment(\.openURL, OpenURLAction { opened.urls.append($0); return .handled }))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = view; window.layoutIfNeeded()
+        window.setFrameOrigin(NSPoint(x: -8000, y: -8000)); window.orderFrontRegardless()  // 表示されていないとクリックが届かない
+        func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
+        spin(0.1)
+        for y in [74.0, 38.0] {  // 下から 2 番目と 1 番目のボタン
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: view.bounds.midX, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: t == .leftMouseDown ? 1 : 0)!)
+                spin(0.05); try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        #expect(opened.urls.map(\.absoluteString) == ["https://github.com/mar1mo-41414/SiriVoiceStudio/blob/main/docs/manual.md", "https://github.com/mar1mo-41414/SiriVoiceStudio"])
+        window.close()
+    }
 }
