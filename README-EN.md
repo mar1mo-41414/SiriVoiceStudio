@@ -15,7 +15,7 @@ The default voice is `sakura` (Japanese Siri "Voice 2"). The user interface is i
 
 ## Requirements
 
-- Apple silicon Mac (macOS 27)
+- Apple silicon Mac (macOS 26 or 27)
 - A Siri voice installed through System Settings
 
 ## Download
@@ -65,5 +65,6 @@ This creates `Studio/build/SiriVoice Studio.app`.
 - This is an unofficial personal project, not affiliated with Apple. Siri and macOS are trademarks of Apple Inc.
 - It relies on a private macOS API and may break with any macOS update.
 - **Your use of the generated audio is subject to the macOS software license agreement.** It limits the voices included in macOS to personal, non-commercial use, and does not allow publishing or redistributing the recordings.
+- It only works while a user is logged in to the Mac's desktop.
 - No voice data is included. The app uses the Siri voices already installed on your Mac.
 - [Third-party notices](docs/THIRD-PARTY-NOTICES.md)

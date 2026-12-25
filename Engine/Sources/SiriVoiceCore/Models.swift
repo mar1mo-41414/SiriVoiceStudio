@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Engine {
-    public static let version = "0.5.0"
+    public static let version = "0.5.1"
     public static let sampleRate = 48_000
     public static let defaultVoice = "sakura"
     public static let defaultLanguage = "ja-JP"

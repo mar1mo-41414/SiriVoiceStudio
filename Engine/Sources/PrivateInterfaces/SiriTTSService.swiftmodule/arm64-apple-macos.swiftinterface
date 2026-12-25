@@ -33,6 +33,7 @@ public class SynthesisRequest : SiriTTSService.BaseRequest {
 }
 public class DaemonSession : Foundation.NSObject {
   override public init()
+  // macOS 26 には無い。呼ぶ前に、記号があるかを確かめる。
   public func invokeDaemon() -> Swift.Bool
   public func downloadedVoices(
     matching: SiriTTSService.SynthesisVoice?,

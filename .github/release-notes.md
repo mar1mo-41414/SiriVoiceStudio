@@ -1,4 +1,4 @@
-`SiriVoice-Studio-x.y.z.zip` をダウンロードし、展開した `SiriVoice Studio.app` を「アプリケーション」フォルダに移してください。Apple シリコンの Mac(macOS 27)と、システム設定で導入済みの Siri の声が必要です。
+`SiriVoice-Studio-x.y.z.zip` をダウンロードし、展開した `SiriVoice Studio.app` を「アプリケーション」フォルダに移してください。Apple シリコンの Mac(macOS 26 または 27)と、システム設定で導入済みの Siri の声が必要です。
 
 > [!WARNING]
 > **署名なしのアプリです。** Apple の開発者証明書による署名と公証を受けていないため、最初に開くとき macOS に止められます。次のどちらかで開いてください。

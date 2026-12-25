@@ -6,7 +6,6 @@ import Foundation
 final class SiriBackend: @unchecked Sendable {
     private static let framework = "/System/Library/PrivateFrameworks/SiriTTSService.framework/SiriTTSService"
     private static let requiredSymbols = [
-        "$s14SiriTTSService13DaemonSessionC06invokeC0SbyFTj",
         "$s14SiriTTSService13DaemonSessionC10synthesize7request9didFinishyAA16SynthesisRequestC_ys5Error_pSgctFTj",
         "$s14SiriTTSService13DaemonSessionC16downloadedVoices8matching5replyyAA14SynthesisVoiceCSg_ySayAHGctFTj",
         "$s14SiriTTSService13DaemonSessionC6cancel7requestyAA11BaseRequestC_tFTj",
@@ -30,6 +29,9 @@ final class SiriBackend: @unchecked Sendable {
         return missing.isEmpty ? nil : "この macOS の SiriTTSService には互換性がありません(不足 \(missing.count) 件)"
     }()
 
+    /// macOS 26 には `invokeDaemon` が無い。最初の要求でデーモンが動くので、あるときだけ呼ぶ。
+    private static let canInvokeDaemon = dlopen(framework, RTLD_LAZY).map { dlsym($0, "$s14SiriTTSService13DaemonSessionC06invokeC0SbyFTj") != nil } ?? false
+
     private let lock = NSLock()
     private var session: DaemonSession?
     private var cached: (voices: [SynthesisVoice], at: Date)?
@@ -40,8 +42,11 @@ final class SiriBackend: @unchecked Sendable {
         if let reason = Self.incompatibility { throw EngineError(.engineUnavailable, reason) }
         return try lock.withLock {
             if let session { return session }
+            guard daemonIsRegistered() else {
+                throw EngineError(.engineUnavailable, "Siri の音声サービスが動いていません。この Mac の画面にログインしてから使ってください")
+            }
             let s = DaemonSession()
-            guard s.invokeDaemon() else { throw EngineError(.engineUnavailable, "Siri の音声サービス(sirittsd)に接続できません") }
+            guard !Self.canInvokeDaemon || s.invokeDaemon() else { throw EngineError(.engineUnavailable, "Siri の音声サービス(sirittsd)に接続できません") }
             session = s
             return s
         }
@@ -140,6 +145,17 @@ final class SiriBackend: @unchecked Sendable {
             throw EngineError(.voiceSubstituted, "指定と違う音声で合成されました(要求: \(voice.assetKey)、実際: \(used))")
         }
     }
+}
+
+@_silgen_name("bootstrap_look_up") private func bootstrapLookUp(_ bootstrap: mach_port_t, _ name: UnsafePointer<CChar>, _ service: UnsafeMutablePointer<mach_port_t>) -> kern_return_t
+
+/// sirittsd は、ユーザーが画面にログインすると登録される。登録前に声の一覧を頼むと、エラーではなく空の一覧が返り、
+/// 声が入っていない場合と区別できないため、先に調べる。
+private func daemonIsRegistered() -> Bool {
+    var port = mach_port_t(MACH_PORT_NULL)
+    guard bootstrapLookUp(bootstrap_port, "com.apple.sirittsd", &port) == KERN_SUCCESS else { return false }
+    mach_port_deallocate(mach_task_self_, port)
+    return true
 }
 
 /// 複数の経路から呼ばれても 1 回だけ実行する。
